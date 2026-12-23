@@ -58,7 +58,7 @@ fun AppRoot(engine: TradingEngine) {
 
     Scaffold(
         topBar = {
-            Column(Modifier.background(if (account == AccountType.REAL) Color(0xFF4A1010) else Color(0xFF10324A)).padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Column(Modifier.background(Color(0xFF10324A)).padding(horizontal = 12.dp, vertical = 8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("PocketTrader", fontWeight = FontWeight.Bold)
@@ -112,21 +112,9 @@ fun TradeScreen(engine: TradingEngine, onMessage: (String) -> Unit) {
     val asset by engine.selectedAsset.collectAsStateWithLifecycle()
     val price by engine.price.collectAsStateWithLifecycle()
     val conn by engine.connState.collectAsStateWithLifecycle()
-    val account by engine.account.collectAsStateWithLifecycle()
     var amount by rememberSaveable { mutableStateOf("1") }
     var expiry by rememberSaveable { mutableStateOf(60) }
     var filter by rememberSaveable { mutableStateOf("") }
-    var pending by remember { mutableStateOf<Direction?>(null) }
-    val current = assets.firstOrNull { it.symbol == asset }
-
-    pending?.let { dir ->
-        AlertDialog(onDismissRequest = { pending = null },
-            title = { Text("Confirm REAL trade") },
-            text = { Text("${dir.label} $asset, amount $amount, expiry ${expiry}s on your REAL account.") },
-            confirmButton = { TextButton(onClick = { pending = null; engine.placeManual(dir, amount.toDoubleOrNull() ?: 0.0, expiry)?.let(onMessage) }) { Text("Place real trade", color = Red) } },
-            dismissButton = { TextButton(onClick = { pending = null }) { Text("Cancel") } })
-    }
-
     Column(Modifier.fillMaxSize().padding(12.dp)) {
         if (conn != ConnState.CONNECTED) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -146,8 +134,7 @@ fun TradeScreen(engine: TradingEngine, onMessage: (String) -> Unit) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             listOf(Direction.CALL to Green, Direction.PUT to Red).forEach { (d, col) ->
                 Button(onClick = {
-                    if (account == AccountType.REAL) pending = d
-                    else engine.placeManual(d, amount.toDoubleOrNull() ?: 0.0, expiry)?.let(onMessage)
+                    engine.placeManual(d, amount.toDoubleOrNull() ?: 0.0, expiry)?.let(onMessage)
                 }, enabled = conn == ConnState.CONNECTED, colors = ButtonDefaults.buttonColors(containerColor = col),
                     modifier = Modifier.weight(1f).height(56.dp)) { Text(if (d == Direction.CALL) "▲ HIGHER" else "▼ LOWER", fontSize = 18.sp) }
             }
@@ -315,7 +302,7 @@ fun LogScreen(engine: TradingEngine) {
             if (!showEvents) items(trades, key = { it.requestId }) { t ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                     Column(Modifier.weight(1f)) {
-                        Text("${t.direction.label} ${t.asset} ${"%.2f".format(t.amount)} · ${expiryLabel(t.expirySec)} · ${if (t.isDemo) "demo" else "REAL"} · ${t.source}", fontSize = 13.sp)
+                        Text("${t.direction.label} ${t.asset} ${"%.2f".format(t.amount)} · ${expiryLabel(t.expirySec)} · DEMO · ${t.source}", fontSize = 13.sp)
                         Text(hms.format(Date(t.placedAtMs)) + (t.note?.let { " · $it" } ?: ""), fontSize = 11.sp, color = Color.Gray)
                     }
                     Text("${t.status}${t.netProfit?.let { " %+.2f".format(it) } ?: ""}", fontWeight = FontWeight.Bold,
