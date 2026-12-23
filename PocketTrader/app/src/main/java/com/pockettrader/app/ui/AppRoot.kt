@@ -23,7 +23,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pockettrader.app.protocol.ConnState
 import com.pockettrader.app.protocol.Direction
-import com.pockettrader.app.protocol.SsidParser
 import com.pockettrader.app.signals.StrategyType
 import com.pockettrader.app.signals.TrendTrigger
 import com.pockettrader.app.trading.AccountType
@@ -44,7 +43,6 @@ enum class Tab(val label: String) { TRADE("Trade"), SIGNALS("Signals"), AUTO("Au
 fun AppRoot(engine: TradingEngine) {
     var tab by rememberSaveable { mutableStateOf(Tab.ACCOUNT.takeIf { !engine.sessions.value.first && !engine.sessions.value.second } ?: Tab.TRADE) }
     var showWebLogin by remember { mutableStateOf(false) }
-    var confirmReal by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     val conn by engine.connState.collectAsStateWithLifecycle()
     val account by engine.account.collectAsStateWithLifecycle()
@@ -347,34 +345,16 @@ fun AccountScreen(engine: TradingEngine, onWebLogin: () -> Unit, onMessage: (Str
     var paste by remember { mutableStateOf("") }
     Column(Modifier.fillMaxSize().padding(12.dp).verticalScroll(rememberScrollState())) {
         Text("Pocket Option sessions", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-        Text("Demo session: ${if (sessions.first) "saved ✓" else "none"}    Real session: ${if (sessions.second) "saved ✓" else "none"}")
-        Text("Stored encrypted on this phone only. Your password is never stored by this app.", fontSize = 12.sp, color = Color.Gray)
+        Text("Demo session: ${if (sessions.first) "saved ✓" else "not connected"}")
+        Text("This build is locked to the DEMO account. Real-account sessions and orders are disabled.", fontSize = 12.sp, color = Color.Gray)
         Spacer(Modifier.height(8.dp))
-        Button(onClick = onWebLogin, modifier = Modifier.fillMaxWidth()) { Text("Sign in with Pocket Option (recommended)") }
-        Text("Signs in on pocketoption.com inside the app and captures the session the website itself uses. After signing in, tap 'Open Demo' and 'Open Real' so both sessions are captured.", fontSize = 12.sp)
+        Button(onClick = onWebLogin, modifier = Modifier.fillMaxWidth()) { Text("Sign in with Pocket Option") }
+        Text("Sign in normally inside the embedded browser, then tap Open Demo. Your password is entered only on Pocket Option.", fontSize = 12.sp)
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { engine.connect()?.let(onMessage) }, enabled = conn == ConnState.DISCONNECTED || conn == ConnState.AUTH_FAILED) { Text("Connect") }
             OutlinedButton(onClick = { engine.disconnect() }) { Text("Disconnect") }
-            OutlinedButton(onClick = { engine.clearSessions() }) { Text("Forget sessions") }
+            OutlinedButton(onClick = { engine.clearSessions() }) { Text("Forget session") }
         }
-        HorizontalDivider(Modifier.padding(vertical = 12.dp))
-        Text("Or paste a session (fallback)", fontWeight = FontWeight.Bold)
-        Text(PASTE_HELP, fontSize = 12.sp)
-        OutlinedTextField(paste, { paste = it }, label = { Text("42[\"auth\",{\"session\":...}]") }, modifier = Modifier.fillMaxWidth().heightIn(min = 100.dp))
-        Button(onClick = {
-            try {
-                val s = SsidParser.parse(paste)
-                engine.saveSession(s); paste = ""
-                onMessage("Saved ${s.describe()}." + if (!s.isDemo) " Real sessions are tied to the browser's IP and user agent; it may be rejected if your phone's IP differs." else "")
-            } catch (e: Exception) { onMessage(e.message ?: "Could not read that session") }
-        }) { Text("Save pasted session") }
     }
 }
-
-private const val PASTE_HELP = """1. On a computer, open pocketoption.com and sign in. Open the Demo (or Real) trading page.
-2. Press F12 > Network tab > filter "WS" and reload the page (F5).
-3. Click the socket.io/?EIO=4… connection > Messages.
-4. Find the sent message starting with 42["auth",{"session":… that has "isDemo" and "platform" (not the one with "sessionToken").
-5. Right-click > Copy message, and paste it here. Repeat on the other account to save both.
-Real sessions are bound to that browser's IP and user agent, so the in-app sign-in is more reliable."""
