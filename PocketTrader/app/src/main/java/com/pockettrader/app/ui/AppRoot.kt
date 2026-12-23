@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pockettrader.app.protocol.ConnState
 import com.pockettrader.app.protocol.Direction
+import com.pockettrader.app.protocol.SsidParser
 import com.pockettrader.app.signals.StrategyType
 import com.pockettrader.app.signals.TrendTrigger
 import com.pockettrader.app.trading.AccountType
@@ -43,6 +44,7 @@ enum class Tab(val label: String) { TRADE("Trade"), SIGNALS("Signals"), AUTO("Au
 fun AppRoot(engine: TradingEngine) {
     var tab by rememberSaveable { mutableStateOf(Tab.ACCOUNT.takeIf { !engine.sessions.value.first && !engine.sessions.value.second } ?: Tab.TRADE) }
     var showWebLogin by remember { mutableStateOf(false) }
+    var confirmReal by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     val conn by engine.connState.collectAsStateWithLifecycle()
     val account by engine.account.collectAsStateWithLifecycle()
@@ -54,17 +56,31 @@ fun AppRoot(engine: TradingEngine) {
         return
     }
 
+    if (confirmReal) {
+        AlertDialog(
+            onDismissRequest = { confirmReal = false },
+            title = { Text("Switch to REAL money?") },
+            text = { Text("Trades on the Real account use your real balance and can lose it. Manual and autotrader orders will be real. Continue?") },
+            confirmButton = { TextButton(onClick = { confirmReal = false; message = engine.switchAccount(AccountType.REAL) }) { Text("Yes, use Real", color = Red) } },
+            dismissButton = { TextButton(onClick = { confirmReal = false }) { Text("Stay on Demo") } },
+        )
+    }
     message?.let { m -> AlertDialog(onDismissRequest = { message = null }, confirmButton = { TextButton(onClick = { message = null }) { Text("OK") } }, text = { Text(m) }) }
 
     Scaffold(
         topBar = {
-            Column(Modifier.background(Color(0xFF10324A)).padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Column(Modifier.background(if (account == AccountType.REAL) Color(0xFF4A1010) else Color(0xFF10324A)).padding(horizontal = 12.dp, vertical = 8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("PocketTrader", fontWeight = FontWeight.Bold)
                         Text("${account.name} · ${connLabel(conn)} · Balance ${balance?.let { "%.2f".format(it) } ?: "-"}", fontSize = 13.sp)
                     }
-                    AssistChip(onClick = {}, label = { Text("DEMO ONLY") })
+                    SingleChoiceSegmentedButtonRow {
+                        SegmentedButton(selected = account == AccountType.DEMO, onClick = { message = engine.switchAccount(AccountType.DEMO) },
+                            shape = SegmentedButtonDefaults.itemShape(0, 2)) { Text("Demo") }
+                        SegmentedButton(selected = account == AccountType.REAL, onClick = { if (account != AccountType.REAL) confirmReal = true },
+                            shape = SegmentedButtonDefaults.itemShape(1, 2)) { Text("Real") }
+                    }
                 }
                 if (auto) {
                     Button(onClick = { engine.emergencyStop() }, colors = ButtonDefaults.buttonColors(containerColor = Red),
@@ -112,10 +128,21 @@ fun TradeScreen(engine: TradingEngine, onMessage: (String) -> Unit) {
     val asset by engine.selectedAsset.collectAsStateWithLifecycle()
     val price by engine.price.collectAsStateWithLifecycle()
     val conn by engine.connState.collectAsStateWithLifecycle()
+    val account by engine.account.collectAsStateWithLifecycle()
     var amount by rememberSaveable { mutableStateOf("1") }
     var expiry by rememberSaveable { mutableStateOf(60) }
     var filter by rememberSaveable { mutableStateOf("") }
+    var pending by remember { mutableStateOf<Direction?>(null) }
     val current = assets.firstOrNull { it.symbol == asset }
+
+    pending?.let { dir ->
+        AlertDialog(onDismissRequest = { pending = null },
+            title = { Text("Confirm REAL trade") },
+            text = { Text("${dir.label} $asset, amount $amount, expiry ${expiry}s on your REAL account.") },
+            confirmButton = { TextButton(onClick = { pending = null; engine.placeManual(dir, amount.toDoubleOrNull() ?: 0.0, expiry)?.let(onMessage) }) { Text("Place real trade", color = Red) } },
+            dismissButton = { TextButton(onClick = { pending = null }) { Text("Cancel") } })
+    }
+
     Column(Modifier.fillMaxSize().padding(12.dp)) {
         if (conn != ConnState.CONNECTED) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -135,7 +162,8 @@ fun TradeScreen(engine: TradingEngine, onMessage: (String) -> Unit) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             listOf(Direction.CALL to Green, Direction.PUT to Red).forEach { (d, col) ->
                 Button(onClick = {
-                    engine.placeManual(d, amount.toDoubleOrNull() ?: 0.0, expiry)?.let(onMessage)
+                    if (account == AccountType.REAL) pending = d
+                    else engine.placeManual(d, amount.toDoubleOrNull() ?: 0.0, expiry)?.let(onMessage)
                 }, enabled = conn == ConnState.CONNECTED, colors = ButtonDefaults.buttonColors(containerColor = col),
                     modifier = Modifier.weight(1f).height(56.dp)) { Text(if (d == Direction.CALL) "▲ HIGHER" else "▼ LOWER", fontSize = 18.sp) }
             }
@@ -258,6 +286,14 @@ fun AutoScreen(engine: TradingEngine, onMessage: (String) -> Unit) {
     val account by engine.account.collectAsStateWithLifecycle()
     val conn by engine.connState.collectAsStateWithLifecycle()
     val cfg by engine.strategy.collectAsStateWithLifecycle()
+    var confirmRealAuto by remember { mutableStateOf(false) }
+    if (confirmRealAuto) {
+        AlertDialog(onDismissRequest = { confirmRealAuto = false },
+            title = { Text("Autotrade with REAL money?") },
+            text = { Text("The autotrader will place real trades of ${"%.2f".format(risk.stake)} each without asking, until a limit is hit or you press STOP. Signals are not guaranteed.") },
+            confirmButton = { TextButton(onClick = { confirmRealAuto = false; engine.setAuto(true) }) { Text("Start on Real", color = Red) } },
+            dismissButton = { TextButton(onClick = { confirmRealAuto = false }) { Text("Cancel") } })
+    }
     Column(Modifier.fillMaxSize().padding(12.dp).verticalScroll(rememberScrollState())) {
         Text("Autotrader executes signals from: ${cfg.type.label}", fontWeight = FontWeight.Bold)
         Text("Status: $status")
@@ -265,10 +301,13 @@ fun AutoScreen(engine: TradingEngine, onMessage: (String) -> Unit) {
         Spacer(Modifier.height(8.dp))
         if (!auto) {
             Button(onClick = {
-                if (conn != ConnState.CONNECTED) onMessage("Connect first (Trade tab).")
-                else engine.setAuto(true)
+                when {
+                    conn != ConnState.CONNECTED -> onMessage("Connect first (Trade tab).")
+                    account == AccountType.REAL -> confirmRealAuto = true
+                    else -> engine.setAuto(true)
+                }
             }, modifier = Modifier.fillMaxWidth().height(52.dp), colors = ButtonDefaults.buttonColors(containerColor = Green)) {
-                Text("Start demo autotrader")
+                Text("Start autotrader on ${account.name}")
             }
         } else {
             Button(onClick = { engine.emergencyStop() }, modifier = Modifier.fillMaxWidth().height(72.dp), colors = ButtonDefaults.buttonColors(containerColor = Red)) {
@@ -303,7 +342,7 @@ fun LogScreen(engine: TradingEngine) {
             if (!showEvents) items(trades, key = { it.requestId }) { t ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                     Column(Modifier.weight(1f)) {
-                        Text("${t.direction.label} ${t.asset} ${"%.2f".format(t.amount)} · ${expiryLabel(t.expirySec)} · DEMO · ${t.source}", fontSize = 13.sp)
+                        Text("${t.direction.label} ${t.asset} ${"%.2f".format(t.amount)} · ${expiryLabel(t.expirySec)} · ${if (t.isDemo) "demo" else "REAL"} · ${t.source}", fontSize = 13.sp)
                         Text(hms.format(Date(t.placedAtMs)) + (t.note?.let { " · $it" } ?: ""), fontSize = 11.sp, color = Color.Gray)
                     }
                     Text("${t.status}${t.netProfit?.let { " %+.2f".format(it) } ?: ""}", fontWeight = FontWeight.Bold,
@@ -319,18 +358,37 @@ fun LogScreen(engine: TradingEngine) {
 fun AccountScreen(engine: TradingEngine, onWebLogin: () -> Unit, onMessage: (String) -> Unit) {
     val sessions by engine.sessions.collectAsStateWithLifecycle()
     val conn by engine.connState.collectAsStateWithLifecycle()
+    var paste by remember { mutableStateOf("") }
     Column(Modifier.fillMaxSize().padding(12.dp).verticalScroll(rememberScrollState())) {
         Text("Pocket Option sessions", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-        Text("Demo session: ${if (sessions.first) "saved ✓" else "not connected"}")
-        Text("This build is locked to the DEMO account. Real-account sessions and orders are disabled.", fontSize = 12.sp, color = Color.Gray)
+        Text("Demo session: ${if (sessions.first) "saved ✓" else "none"}    Real session: ${if (sessions.second) "saved ✓" else "none"}")
+        Text("Stored encrypted on this phone only. Your password is never stored by this app.", fontSize = 12.sp, color = Color.Gray)
         Spacer(Modifier.height(8.dp))
-        Button(onClick = onWebLogin, modifier = Modifier.fillMaxWidth()) { Text("Sign in with Pocket Option") }
-        Text("Sign in normally inside the embedded browser, then tap Open Demo. Your password is entered only on Pocket Option.", fontSize = 12.sp)
+        Button(onClick = onWebLogin, modifier = Modifier.fillMaxWidth()) { Text("Sign in with Pocket Option (recommended)") }
+        Text("Signs in on pocketoption.com inside the app and captures the session the website itself uses. After signing in, tap 'Open Demo' and 'Open Real' so both sessions are captured.", fontSize = 12.sp)
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { engine.connect()?.let(onMessage) }, enabled = conn == ConnState.DISCONNECTED || conn == ConnState.AUTH_FAILED) { Text("Connect") }
             OutlinedButton(onClick = { engine.disconnect() }) { Text("Disconnect") }
-            OutlinedButton(onClick = { engine.clearSessions() }) { Text("Forget session") }
+            OutlinedButton(onClick = { engine.clearSessions() }) { Text("Forget sessions") }
         }
+        HorizontalDivider(Modifier.padding(vertical = 12.dp))
+        Text("Or paste a session (fallback)", fontWeight = FontWeight.Bold)
+        Text(PASTE_HELP, fontSize = 12.sp)
+        OutlinedTextField(paste, { paste = it }, label = { Text("42[\"auth\",{\"session\":...}]") }, modifier = Modifier.fillMaxWidth().heightIn(min = 100.dp))
+        Button(onClick = {
+            try {
+                val s = SsidParser.parse(paste)
+                engine.saveSession(s); paste = ""
+                onMessage("Saved ${s.describe()}." + if (!s.isDemo) " Real sessions are tied to the browser's IP and user agent; it may be rejected if your phone's IP differs." else "")
+            } catch (e: Exception) { onMessage(e.message ?: "Could not read that session") }
+        }) { Text("Save pasted session") }
     }
 }
+
+private const val PASTE_HELP = """1. On a computer, open pocketoption.com and sign in. Open the Demo (or Real) trading page.
+2. Press F12 > Network tab > filter "WS" and reload the page (F5).
+3. Click the socket.io/?EIO=4… connection > Messages.
+4. Find the sent message starting with 42["auth",{"session":… that has "isDemo" and "platform" (not the one with "sessionToken").
+5. Right-click > Copy message, and paste it here. Repeat on the other account to save both.
+Real sessions are bound to that browser's IP and user agent, so the in-app sign-in is more reliable."""
