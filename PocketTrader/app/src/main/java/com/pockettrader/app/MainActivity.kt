@@ -7,6 +7,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.darkColorScheme
 import com.pockettrader.app.ui.AppRoot
@@ -20,9 +22,27 @@ class MainActivity : ComponentActivity() {
         }
         val engine = (application as App).engine
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFFF2C94C), secondary = Color(0xFF22C55E), background = Color(0xFF0B0E13), surface = Color(0xFF151A23), onPrimary = Color(0xFF0B0E13), onSecondary = Color.White, onBackground = Color(0xFFF1F4F8), onSurface = Color(0xFFF1F4F8), error = Color(0xFFE05252))) {
-                AppRoot(engine)
-                UpdateChecker()
+            MaterialTheme(
+                colorScheme = darkColorScheme(
+                    primary = Color(0xFFF2C94C),
+                    onPrimary = Color(0xFF111318),
+                    secondary = Color(0xFF22C55E),
+                    onSecondary = Color(0xFF07140D),
+                    background = Color(0xFF090B10),
+                    onBackground = Color(0xFFF4F6FA),
+                    surface = Color(0xFF121720),
+                    onSurface = Color(0xFFF4F6FA),
+                    surfaceVariant = Color(0xFF1B2330),
+                    onSurfaceVariant = Color(0xFFB4BDCA),
+                    outline = Color(0xFF344052),
+                    error = Color(0xFFFF5B64),
+                    onError = Color(0xFF1A080A)
+                )
+            ) {
+                CompositionLocalProvider(LocalContentColor provides Color(0xFFF4F6FA)) {
+                    AppRoot(engine)
+                    UpdateChecker()
+                }
             }
         }
     }
