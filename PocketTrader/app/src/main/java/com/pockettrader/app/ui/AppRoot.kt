@@ -81,12 +81,12 @@ private fun TactileTradeButton(
 private val Red = Color(0xFFC62828)
 private val hms = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
 
-enum class Tab(val label: String) { TRADE("Trade"), SIGNALS("Signals"), AUTO("Auto"), LOG("Log"), ACCOUNT("Account") }
+enum class Tab(val label: String) { HOME("Home"), TRADE("Trade"), ANALYZE("Analyze"), AUTO("Auto"), LOG("Journal"), ACCOUNT("Account") }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppRoot(engine: TradingEngine) {
-    var tab by rememberSaveable { mutableStateOf(Tab.ACCOUNT.takeIf { !engine.sessions.value.first && !engine.sessions.value.second } ?: Tab.TRADE) }
+    var tab by rememberSaveable { mutableStateOf(Tab.ACCOUNT.takeIf { !engine.sessions.value.first && !engine.sessions.value.second } ?: Tab.HOME) }
     var showWebLogin by remember { mutableStateOf(false) }
     var confirmReal by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -140,8 +140,12 @@ fun AppRoot(engine: TradingEngine) {
                 Tab.entries.forEach { t ->
                     NavigationBarItem(selected = tab == t, onClick = { tab = t }, label = { Text(t.label) }, icon = {
                         Icon(when (t) {
-                            Tab.TRADE -> Icons.Default.ShowChart; Tab.SIGNALS -> Icons.Default.Notifications
-                            Tab.AUTO -> Icons.Default.SmartToy; Tab.LOG -> Icons.Default.List; Tab.ACCOUNT -> Icons.Default.AccountCircle
+                            Tab.HOME -> Icons.Default.Home
+                            Tab.TRADE -> Icons.Default.ShowChart
+                            Tab.ANALYZE -> Icons.Default.QueryStats
+                            Tab.AUTO -> Icons.Default.SmartToy
+                            Tab.LOG -> Icons.Default.List
+                            Tab.ACCOUNT -> Icons.Default.AccountCircle
                         }, null)
                     })
                 }
@@ -150,10 +154,17 @@ fun AppRoot(engine: TradingEngine) {
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize().background(BgCream)) {
             when (tab) {
+                Tab.HOME -> HomeDashboard(
+                    engine,
+                    onTrade = { tab = Tab.TRADE },
+                    onAnalyze = { tab = Tab.ANALYZE },
+                    onAuto = { tab = Tab.AUTO },
+                    onJournal = { tab = Tab.LOG }
+                )
                 Tab.TRADE -> TradeScreen(engine) { message = it }
-                Tab.SIGNALS -> SignalsScreen(engine)
+                Tab.ANALYZE -> AnalyzeScreen(engine) { tab = Tab.TRADE }
                 Tab.AUTO -> AutoScreen(engine) { message = it }
-                Tab.LOG -> LogScreen(engine)
+                Tab.LOG -> JournalScreen(engine)
                 Tab.ACCOUNT -> AccountScreen(engine, onWebLogin = { showWebLogin = true }) { message = it }
             }
         }
@@ -368,13 +379,16 @@ fun AutoScreen(engine: TradingEngine, onMessage: (String) -> Unit) {
         }
         OutlinedButton(onClick = { engine.resetSession() }, modifier = Modifier.padding(top = 6.dp)) { Text("Reset session counters") }
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
-        Text("Risk limits", fontWeight = FontWeight.Bold)
-        NumField("Fixed stake per trade", risk.stake) { engine.updateRisk(risk.copy(stake = it)) }
-        NumField("Max trades per session", risk.maxTradesPerSession.toDouble()) { engine.updateRisk(risk.copy(maxTradesPerSession = it.toInt())) }
-        NumField("Daily stop-loss (0 = off)", risk.dailyStopLoss) { engine.updateRisk(risk.copy(dailyStopLoss = it)) }
-        NumField("Daily take-profit (0 = off)", risk.dailyTakeProfit) { engine.updateRisk(risk.copy(dailyTakeProfit = it)) }
-        NumField("Max consecutive losses (0 = off)", risk.maxConsecutiveLosses.toDouble()) { engine.updateRisk(risk.copy(maxConsecutiveLosses = it.toInt())) }
-        NumField("Skip signals later than (seconds)", risk.maxSignalDelaySec.toDouble()) { engine.updateRisk(risk.copy(maxSignalDelaySec = it.toInt())) }
+        TactilePanel {
+            Text("SMART RISK PROTECTION", fontWeight = FontWeight.ExtraBold, color = InkDark)
+            NumField("Fixed stake per trade", risk.stake) { engine.updateRisk(risk.copy(stake = it.coerceAtLeast(0.0))) }
+            NumField("Max trades per session", risk.maxTradesPerSession.toDouble()) { engine.updateRisk(risk.copy(maxTradesPerSession = it.toInt().coerceAtLeast(1))) }
+            NumField("Maximum simultaneous open trades", risk.maxOpenTrades.toDouble()) { engine.updateRisk(risk.copy(maxOpenTrades = it.toInt().coerceAtLeast(1))) }
+            NumField("Daily stop-loss (0 = off)", risk.dailyStopLoss) { engine.updateRisk(risk.copy(dailyStopLoss = it.coerceAtLeast(0.0))) }
+            NumField("Daily take-profit (0 = off)", risk.dailyTakeProfit) { engine.updateRisk(risk.copy(dailyTakeProfit = it.coerceAtLeast(0.0))) }
+            NumField("Max consecutive losses (0 = off)", risk.maxConsecutiveLosses.toDouble()) { engine.updateRisk(risk.copy(maxConsecutiveLosses = it.toInt().coerceAtLeast(0))) }
+            NumField("Skip signals later than (seconds)", risk.maxSignalDelaySec.toDouble()) { engine.updateRisk(risk.copy(maxSignalDelaySec = it.toInt().coerceAtLeast(0))) }
+        }
         Text("The autotrader trades one position at a time on the selected asset, skips assets under the minimum payout, and stops itself when a limit is hit. Open binary options cannot be closed early; STOP only prevents new trades.", fontSize = 12.sp, color = Color.Gray)
     }
 }
