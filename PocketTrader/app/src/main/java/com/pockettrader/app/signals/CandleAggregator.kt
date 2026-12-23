@@ -7,7 +7,7 @@ import com.pockettrader.app.protocol.Candle
  * next period or by the clock ([onClock]) so signals fire right at the boundary even when
  * the market is quiet.
  */
-class CandleAggregator(val periodSec: Int, private val maxCandles: Int = 500) {
+class CandleAggregator(val periodSec: Int, private val maxCandles: Int = 5000) {
     private val closed = ArrayDeque<Candle>()
     private var current: Candle? = null
 
