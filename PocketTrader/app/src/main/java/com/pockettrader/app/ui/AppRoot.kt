@@ -36,26 +36,23 @@ import java.util.Date
 import java.util.Locale
 
 private val Green = Color(0xFF2E7D32)
-private val BgCream = Color(0xFFF6F1E3)
-private val SurfaceWhite = Color(0xFFFFFDF7)
-private val SurfaceAlt = Color(0xFFECE5D1)
-private val InkDark = Color(0xFF233022)
-private val MutedText = Color(0xFF657363)
-private val GreenBuy = Color(0xFF22B573)
-private val RedSell = Color(0xFFFF5A5F)
-private val GoldAccent = Color(0xFFFFCF48)
+private val BgCream = Color(0xFF0B0E13)
+private val SurfaceWhite = Color(0xFF151A23)
+private val SurfaceAlt = Color(0xFF10151D)
+private val InkDark = Color(0xFFF1F4F8)
+private val MutedText = Color(0xFF8993A3)
+private val GreenBuy = Color(0xFF16A36A)
+private val RedSell = Color(0xFFE05252)
+private val GoldAccent = Color(0xFFF2C94C)
 private val SkySoft = Color(0xFFDCEEFF)
 
 @Composable
 private fun TactilePanel(content: @Composable ColumnScope.() -> Unit) {
-    Box(Modifier.fillMaxWidth()) {
-        Box(Modifier.matchParentSize().offset(y = 4.dp).background(InkDark, androidx.compose.foundation.shape.RoundedCornerShape(22.dp)))
-        Column(
-            Modifier.fillMaxWidth().background(SurfaceWhite, androidx.compose.foundation.shape.RoundedCornerShape(22.dp))
-                .border(2.5.dp, InkDark, androidx.compose.foundation.shape.RoundedCornerShape(22.dp)).padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp), content = content
-        )
-    }
+    Column(
+        Modifier.fillMaxWidth().background(SurfaceWhite, androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
+            .border(1.dp, Color(0xFF293241), androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp), content = content
+    )
 }
 
 @Composable
@@ -65,20 +62,14 @@ private fun TactileTradeButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    Box(modifier.padding(bottom = 4.dp)) {
-        Box(Modifier.matchParentSize().offset(y = 4.dp).background(InkDark, androidx.compose.foundation.shape.RoundedCornerShape(18.dp)))
-        Box(
-            Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(18.dp))
-                .background(color).border(2.5.dp, InkDark, androidx.compose.foundation.shape.RoundedCornerShape(18.dp))
-                .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 15.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(text, fontWeight = FontWeight.Bold, color = Color.White, fontSize = 17.sp)
-        }
-    }
+    Box(
+        modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+            .background(color).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 14.dp),
+        contentAlignment = Alignment.Center
+    ) { Text(text, fontWeight = FontWeight.Bold, color = Color.White, fontSize = 15.sp) }
 }
 
-private val Red = Color(0xFFC62828)
+private val Red = Color(0xFFE05252)
 private val hms = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
 
 enum class Tab(val label: String) { HOME("Home"), TRADE("Trade"), ANALYZE("Analyze"), AUTO("Auto"), LOG("Journal"), ACCOUNT("Account") }
@@ -114,11 +105,11 @@ fun AppRoot(engine: TradingEngine) {
     Scaffold(
         containerColor = BgCream,
         topBar = {
-            Column(Modifier.background(if (account == AccountType.REAL) Color(0xFFFFE3E4) else SurfaceAlt).padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Column(Modifier.background(Color(0xFF10151D)).padding(horizontal = 16.dp, vertical = 12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("PocketTrader", fontWeight = FontWeight.ExtraBold, color = InkDark, fontSize = 20.sp)
-                        Text("${account.name} · ${connLabel(conn)} · Balance ${balance?.let { "%.2f".format(it) } ?: "-"}", fontSize = 13.sp, color = InkDark)
+                        Text("POCKETTRADER", fontWeight = FontWeight.ExtraBold, color = GoldAccent, fontSize = 17.sp, letterSpacing = 1.4.sp)
+                        Text("${account.name}  ·  ${connLabel(conn)}  ·  Balance ${balance?.let { "%.2f".format(it) } ?: "--"}", fontSize = 12.sp, color = MutedText)
                     }
                     SingleChoiceSegmentedButtonRow {
                         SegmentedButton(selected = account == AccountType.DEMO, onClick = { message = engine.switchAccount(AccountType.DEMO) },
@@ -136,7 +127,7 @@ fun AppRoot(engine: TradingEngine) {
             }
         },
         bottomBar = {
-            NavigationBar(containerColor = SurfaceAlt, contentColor = InkDark) {
+            NavigationBar(containerColor = Color(0xFF10151D), contentColor = Color(0xFFE8EDF4)) {
                 Tab.entries.forEach { t ->
                     NavigationBarItem(selected = tab == t, onClick = { tab = t }, label = { Text(t.label) }, icon = {
                         Icon(when (t) {
