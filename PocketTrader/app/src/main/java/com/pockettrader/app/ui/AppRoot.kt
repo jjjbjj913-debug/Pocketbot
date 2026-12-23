@@ -342,7 +342,6 @@ fun LogScreen(engine: TradingEngine) {
 fun AccountScreen(engine: TradingEngine, onWebLogin: () -> Unit, onMessage: (String) -> Unit) {
     val sessions by engine.sessions.collectAsStateWithLifecycle()
     val conn by engine.connState.collectAsStateWithLifecycle()
-    var paste by remember { mutableStateOf("") }
     Column(Modifier.fillMaxSize().padding(12.dp).verticalScroll(rememberScrollState())) {
         Text("Pocket Option sessions", fontWeight = FontWeight.Bold, fontSize = 18.sp)
         Text("Demo session: ${if (sessions.first) "saved ✓" else "not connected"}")
