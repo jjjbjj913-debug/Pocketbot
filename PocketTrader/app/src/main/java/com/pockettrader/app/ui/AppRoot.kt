@@ -56,15 +56,6 @@ fun AppRoot(engine: TradingEngine) {
         return
     }
 
-    if (confirmReal) {
-        AlertDialog(
-            onDismissRequest = { confirmReal = false },
-            title = { Text("Switch to REAL money?") },
-            text = { Text("Trades on the Real account use your real balance and can lose it. Manual and autotrader orders will be real. Continue?") },
-            confirmButton = { TextButton(onClick = { confirmReal = false; message = engine.switchAccount(AccountType.REAL) }) { Text("Yes, use Real", color = Red) } },
-            dismissButton = { TextButton(onClick = { confirmReal = false }) { Text("Stay on Demo") } },
-        )
-    }
     message?.let { m -> AlertDialog(onDismissRequest = { message = null }, confirmButton = { TextButton(onClick = { message = null }) { Text("OK") } }, text = { Text(m) }) }
 
     Scaffold(
@@ -75,12 +66,7 @@ fun AppRoot(engine: TradingEngine) {
                         Text("PocketTrader", fontWeight = FontWeight.Bold)
                         Text("${account.name} · ${connLabel(conn)} · Balance ${balance?.let { "%.2f".format(it) } ?: "-"}", fontSize = 13.sp)
                     }
-                    SingleChoiceSegmentedButtonRow {
-                        SegmentedButton(selected = account == AccountType.DEMO, onClick = { message = engine.switchAccount(AccountType.DEMO) },
-                            shape = SegmentedButtonDefaults.itemShape(0, 2)) { Text("Demo") }
-                        SegmentedButton(selected = account == AccountType.REAL, onClick = { if (account != AccountType.REAL) confirmReal = true },
-                            shape = SegmentedButtonDefaults.itemShape(1, 2)) { Text("Real") }
-                    }
+                    AssistChip(onClick = {}, label = { Text("DEMO ONLY") })
                 }
                 if (auto) {
                     Button(onClick = { engine.emergencyStop() }, colors = ButtonDefaults.buttonColors(containerColor = Red),
