@@ -29,32 +29,31 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val PanelCream = Color(0xFFFFFDF7)
-private val PanelInk = Color(0xFF233022)
-private val PanelGreen = Color(0xFF22B573)
-private val PanelRed = Color(0xFFFF5A5F)
-private val PanelMuted = Color(0xFF657363)
-private val PanelShadow = Color(0xFFECE5D1)
+private val PanelCream = Color(0xFF151A23)
+private val PanelInk = Color(0xFFF1F4F8)
+private val PanelGreen = Color(0xFF22C55E)
+private val PanelRed = Color(0xFFE05252)
+private val PanelMuted = Color(0xFF8993A3)
+private val PanelShadow = Color(0xFF10151D)
+private val PanelGold = Color(0xFFF2C94C)
+private val PanelBorder = Color(0xFF293241)
 private val journalTime = SimpleDateFormat("dd MMM HH:mm:ss", Locale.getDefault())
 
 @Composable
 private fun InsightPanel(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
-        Box(Modifier.fillMaxWidth().offset(y = 4.dp).background(PanelInk, MaterialTheme.shapes.large))
-        Column(
-            Modifier.fillMaxWidth().background(PanelCream, MaterialTheme.shapes.large)
-                .border(2.dp, PanelInk, MaterialTheme.shapes.large).padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(title.uppercase(), fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = PanelMuted)
-            content()
-        }
+    Column(
+        Modifier.fillMaxWidth().padding(bottom = 12.dp).background(PanelCream, MaterialTheme.shapes.large)
+            .border(1.dp, PanelBorder, MaterialTheme.shapes.large).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(title.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = PanelGold, letterSpacing = 1.sp)
+        content()
     }
 }
 
 @Composable
 private fun MetricTile(label: String, value: String, valueColor: Color = PanelInk, modifier: Modifier = Modifier) {
-    Column(modifier.background(PanelCream, MaterialTheme.shapes.medium).border(1.5.dp, PanelInk, MaterialTheme.shapes.medium).padding(10.dp)) {
+    Column(modifier.background(Color(0xFF1B222D), MaterialTheme.shapes.medium).border(1.dp, PanelBorder, MaterialTheme.shapes.medium).padding(10.dp)) {
         Text(label, color = PanelMuted, fontSize = 11.sp)
         Text(value, color = valueColor, fontWeight = FontWeight.ExtraBold, fontSize = 19.sp)
     }
@@ -77,7 +76,7 @@ fun HomeDashboard(
     val closed = trades.filter { it.isDemo == (account == AccountType.DEMO) && it.status in setOf(TradeStatus.WIN, TradeStatus.LOSS, TradeStatus.DRAW) }
     val wins = closed.count { it.status == TradeStatus.WIN }
     val pnl = closed.sumOf { it.netProfit ?: 0.0 }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
+    Column(Modifier.fillMaxSize().background(Color(0xFF0B0E13)).verticalScroll(rememberScrollState()).padding(14.dp)) {
         InsightPanel("Account overview") {
             Text(account.name + " ACCOUNT", fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, color = if (account == AccountType.REAL) PanelRed else PanelGreen)
             Text(balance?.let { "%.2f".format(it) } ?: "Balance unavailable", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, color = PanelInk)
@@ -132,7 +131,7 @@ fun MarketScannerScreen(engine: TradingEngine, onTrade: () -> Unit) {
     val signals by engine.signals.collectAsStateWithLifecycle()
     val selected by engine.selectedAsset.collectAsStateWithLifecycle()
     val ordered = assets.sortedWith(compareByDescending<com.pockettrader.app.protocol.Asset> { it.isActive }.thenByDescending { it.payout }.thenBy { it.name })
-    Column(Modifier.fillMaxSize().padding(12.dp)) {
+    Column(Modifier.fillMaxSize().background(Color(0xFF0B0E13)).padding(14.dp)) {
         InsightPanel("Market scanner") {
             Text("Markets are ranked by availability and payout. Live strategy signals currently run on the selected chart market only.", color = PanelMuted, fontSize = 12.sp)
             Text(ordered.size.toString() + " markets discovered · " + ordered.count { it.isActive } + " active", fontWeight = FontWeight.Bold)
@@ -142,7 +141,7 @@ fun MarketScannerScreen(engine: TradingEngine, onTrade: () -> Unit) {
                 val signal = if (asset.symbol == selected) signals.firstOrNull { it.asset == asset.symbol } else null
                 Row(
                     Modifier.fillMaxWidth().padding(vertical = 4.dp).background(PanelCream, MaterialTheme.shapes.medium)
-                        .border(1.5.dp, if (asset.symbol == selected) PanelGreen else PanelInk, MaterialTheme.shapes.medium)
+                        .border(1.dp, if (asset.symbol == selected) PanelGold else PanelBorder, MaterialTheme.shapes.medium)
                         .clickable { engine.selectAsset(asset.symbol); onTrade() }.padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -244,7 +243,7 @@ fun JournalScreen(engine: TradingEngine) {
             LazyColumn {
                 items(shown, key = { it.requestId }) { trade ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).background(PanelCream, MaterialTheme.shapes.medium)
-                        .border(1.dp, PanelInk, MaterialTheme.shapes.medium).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        .border(1.dp, PanelBorder, MaterialTheme.shapes.medium).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(trade.asset + " · " + trade.direction.label.uppercase(), fontWeight = FontWeight.Bold)
                             Text("%.2f".format(trade.amount) + " · " + (if (trade.isDemo) "DEMO" else "REAL") + " · " + trade.source.name + " · " + trade.expirySec + "s", fontSize = 11.sp, color = PanelMuted)
