@@ -66,6 +66,12 @@ class PocketClient(private val scope: CoroutineScope, private val http: OkHttpCl
     /** [overrideUrls] is for tests (local mock server); production uses [Servers.candidates]. */
     fun connect(s: SessionInfo, overrideUrls: List<String>? = null) {
         disconnect()
+        if (!s.isDemo) {
+            session = null
+            _state.value = ConnState.AUTH_FAILED
+            log("Blocked a REAL account connection: this build is demo-only.")
+            return
+        }
         userClosed = false
         session = s
         urls = overrideUrls ?: Servers.candidates(s)
@@ -238,6 +244,7 @@ class PocketClient(private val scope: CoroutineScope, private val http: OkHttpCl
      */
     fun openOrder(asset: String, amount: Double, direction: Direction, timeSec: Int): String? {
         val s = session ?: return null
+        if (!s.isDemo) return null
         val w = ws ?: return null
         if (_state.value != ConnState.CONNECTED) return null
         val id = UUID.randomUUID().toString()
