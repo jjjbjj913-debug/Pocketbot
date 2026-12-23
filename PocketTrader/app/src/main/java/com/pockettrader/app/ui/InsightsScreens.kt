@@ -76,11 +76,27 @@ fun HomeDashboard(
     val closed = trades.filter { it.isDemo == (account == AccountType.DEMO) && it.status in setOf(TradeStatus.WIN, TradeStatus.LOSS, TradeStatus.DRAW) }
     val wins = closed.count { it.status == TradeStatus.WIN }
     val pnl = closed.sumOf { it.netProfit ?: 0.0 }
-    Column(Modifier.fillMaxSize().background(Color(0xFF0B0E13)).verticalScroll(rememberScrollState()).padding(14.dp)) {
-        InsightPanel("Account overview") {
-            Text(account.name + " ACCOUNT", fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, color = if (account == AccountType.REAL) PanelRed else PanelGreen)
-            Text(balance?.let { "%.2f".format(it) } ?: "Balance unavailable", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, color = PanelInk)
-            Text(if (conn == ConnState.CONNECTED) "● Connected to Pocket Option" else "○ " + conn.name.replace("_", " "), color = if (conn == ConnState.CONNECTED) PanelGreen else PanelMuted, fontSize = 12.sp)
+    Column(Modifier.fillMaxSize().background(Color(0xFF090B10)).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("POCKETTRADER", color = PanelGold, fontWeight = FontWeight.Black, fontSize = 17.sp, letterSpacing = 1.5.sp)
+                Text("TRADING DESK  /  OVERVIEW", color = PanelMuted, fontSize = 10.sp, letterSpacing = 1.2.sp)
+            }
+            Surface(color = if (conn == ConnState.CONNECTED) Color(0xFF123326) else Color(0xFF30251A), shape = MaterialTheme.shapes.small) {
+                Text(if (conn == ConnState.CONNECTED) "● LIVE" else "● OFFLINE", color = if (conn == ConnState.CONNECTED) PanelGreen else PanelGold, fontWeight = FontWeight.Bold, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp))
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        InsightPanel("Account equity  ·  " + account.name) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+                Column(Modifier.weight(1f)) {
+                    Text("AVAILABLE BALANCE", color = PanelMuted, fontSize = 10.sp, letterSpacing = 1.sp)
+                    Text(balance?.let { "%.2f".format(it) } ?: "—", fontSize = 32.sp, fontWeight = FontWeight.Black, color = PanelInk)
+                }
+                Text(if (account == AccountType.REAL) "REAL ACCOUNT" else "DEMO ACCOUNT", color = if (account == AccountType.REAL) PanelRed else PanelGreen, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+            }
+            HorizontalDivider(color = PanelBorder)
+            Text(if (conn == ConnState.CONNECTED) "Connection active · Pocket Option feed connected" else "Connection · " + conn.name.replace("_", " ").lowercase(), color = if (conn == ConnState.CONNECTED) PanelGreen else PanelMuted, fontSize = 11.sp)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MetricTile("CLOSED TRADES", closed.size.toString(), modifier = Modifier.weight(1f))
@@ -91,17 +107,27 @@ fun HomeDashboard(
             MetricTile("NET P/L", "%+.2f".format(pnl), if (pnl >= 0) PanelGreen else PanelRed, Modifier.weight(1f))
             MetricTile("LATEST SIGNALS", signals.size.toString(), modifier = Modifier.weight(1f))
         }
-        InsightPanel("Automation status") {
-            Text(if (auto) "AUTOTRADER RUNNING" else "AUTOTRADER STOPPED", color = if (auto) PanelGreen else PanelMuted, fontWeight = FontWeight.Bold)
-            Text("Signals are strategy-based and are not guaranteed. Check your risk limits before enabling real-money trading.", fontSize = 12.sp, color = PanelMuted)
+        InsightPanel("Execution engine") {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(if (auto) "AUTOTRADER ACTIVE" else "AUTOTRADER STANDBY", color = if (auto) PanelGreen else PanelMuted, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text("Strategy execution status", color = PanelMuted, fontSize = 11.sp)
+                }
+                Surface(color = if (auto) Color(0xFF123326) else Color(0xFF252B35), shape = MaterialTheme.shapes.small) {
+                    Text(if (auto) "RUNNING" else "STOPPED", color = if (auto) PanelGreen else PanelMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp))
+                }
+            }
+            Text("Signals are strategy-based and are not guaranteed. Review your risk limits before enabling real-money trading.", fontSize = 12.sp, color = PanelMuted)
             Button(onClick = onAuto, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = if (auto) PanelRed else PanelGreen)) {
                 Text(if (auto) "OPEN AUTOTRADER / STOP" else "OPEN AUTOTRADER")
             }
         }
-        InsightPanel("Quick actions") {
-            Button(onClick = onTrade, modifier = Modifier.fillMaxWidth()) { Text("Open trading terminal") }
-            OutlinedButton(onClick = onAnalyze, modifier = Modifier.fillMaxWidth()) { Text("Scanner & strategy laboratory") }
-            OutlinedButton(onClick = onJournal, modifier = Modifier.fillMaxWidth()) { Text("Trade journal") }
+        InsightPanel("Workspace") {
+            Button(onClick = onTrade, modifier = Modifier.fillMaxWidth().height(48.dp), colors = ButtonDefaults.buttonColors(containerColor = PanelGold, contentColor = Color(0xFF111318))) { Text("OPEN TRADING TERMINAL", fontWeight = FontWeight.Bold) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onAnalyze, modifier = Modifier.weight(1f).heightIn(min = 46.dp)) { Text("ANALYTICS", fontWeight = FontWeight.Bold) }
+                OutlinedButton(onClick = onJournal, modifier = Modifier.weight(1f).heightIn(min = 46.dp)) { Text("JOURNAL", fontWeight = FontWeight.Bold) }
+            }
         }
     }
 }
