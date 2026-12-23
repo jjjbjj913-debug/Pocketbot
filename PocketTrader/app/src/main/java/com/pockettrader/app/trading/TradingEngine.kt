@@ -15,6 +15,7 @@ import com.pockettrader.app.protocol.TradeOutcome
 import com.pockettrader.app.protocol.settle
 import com.pockettrader.app.signals.Signal
 import com.pockettrader.app.signals.SignalEngine
+import com.pockettrader.app.signals.Strategies
 import com.pockettrader.app.signals.StrategyConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -28,6 +29,7 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.ceil
 
 enum class AccountType { DEMO, REAL }
 enum class TradeSource { MANUAL, AUTO }
@@ -50,6 +52,16 @@ data class TradeRecord(
 )
 
 data class LogLine(val timeMs: Long, val text: String)
+
+data class BacktestResult(
+    val candles: Int,
+    val trades: Int,
+    val wins: Int,
+    val losses: Int,
+    val draws: Int,
+    val winRate: Double,
+    val note: String,
+)
 
 /**
  * App-wide trading core: one live session (demo or real), the selected asset's price feed,
@@ -246,6 +258,54 @@ class TradingEngine(context: Context) {
     }
 
     fun emergencyStop() = setAuto(false, "STOP pressed")
+
+    /**
+     * Candle-only directional backtest over the currently loaded selected-asset history.
+     * Entry is the next candle open; expiry is approximated by the close after the configured
+     * number of bars. This is deliberately not presented as a broker execution replay.
+     */
+    fun runBacktest(): BacktestResult = synchronized(lock) {
+        val cfg = _strategy.value
+        val candles = signalEngine.ltf.candles.toList()
+        val higher = signalEngine.htf.candles.toList()
+        val barsToExpiry = ceil(cfg.expirySec.toDouble() / cfg.timeframeSec.coerceAtLeast(1)).toInt().coerceAtLeast(1)
+        var trades = 0
+        var wins = 0
+        var losses = 0
+        var draws = 0
+        var i = 0
+        while (i + barsToExpiry < candles.size) {
+            val current = candles[i]
+            val htfPrefix = higher.filter { it.startSec <= current.startSec }
+            val decision = Strategies.evaluate(cfg, candles.subList(0, i + 1), htfPrefix)
+            if (decision == null) {
+                i++
+                continue
+            }
+            val entry = candles[i + 1].open
+            val exit = candles[i + barsToExpiry].close
+            trades++
+            when {
+                kotlin.math.abs(exit - entry) <= 1e-12 -> draws++
+                (exit > entry) == (decision.direction == Direction.CALL) -> wins++
+                else -> losses++
+            }
+            i += barsToExpiry
+        }
+        val rate = if (trades == 0) 0.0 else wins.toDouble() * 100.0 / trades
+        BacktestResult(
+            candles = candles.size,
+            trades = trades,
+            wins = wins,
+            losses = losses,
+            draws = draws,
+            winRate = rate,
+            note = if (candles.isEmpty()) "No historical candles loaded. Connect and load market history first."
+                else if (trades == 0) "No qualifying setups in the loaded sample. Load more candles or test another strategy."
+                else "Tested " + candles.size + " loaded candles on " + _asset.value + ".",
+        )
+    }
+
 
     private fun autoExecute(sig: Signal) {
         val cfg = _strategy.value
