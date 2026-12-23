@@ -103,10 +103,6 @@ class TradingEngine(context: Context) {
     // ---------------- sessions / connection ----------------
 
     fun saveSession(s: SessionInfo) {
-        if (!s.isDemo) {
-            log("Rejected a REAL session: this build is locked to DEMO only.")
-            return
-        }
         store.saveSession(s)
         _sessions.value = sessionFlags()
         log("Saved ${s.describe()}")
@@ -134,14 +130,13 @@ class TradingEngine(context: Context) {
         client.disconnect()
     }
 
-    /** This build intentionally refuses all real-money account connections. */
+    /** Caller (UI) must already have confirmed a switch to REAL. */
     fun switchAccount(type: AccountType): String? {
-        if (type == AccountType.REAL) return "Real-money accounts are disabled in this demo-only build."
         if (type == _account.value) return null
         setAuto(false, "Account switched")
         client.disconnect()
-        _account.value = AccountType.DEMO
-        log("Account switched to DEMO")
+        _account.value = type
+        log("Account switched to $type")
         return connect()
     }
 
@@ -281,10 +276,9 @@ class TradingEngine(context: Context) {
 
     private fun place(asset: String, amount: Double, direction: Direction, expirySec: Int, source: TradeSource, signalId: Long?): String? {
         if (amount <= 0) return "Amount must be above 0"
-        if (_account.value != AccountType.DEMO || !client.isDemo) return "Blocked: this build only permits DEMO trades."
         if (connState.value != ConnState.CONNECTED) return "Not connected"
         val demo = client.isDemo
-        if (!demo) return "Blocked: real-money execution is disabled."
+        if (demo != (_account.value == AccountType.DEMO)) return "Session/account mismatch, reconnect"
         val id = client.openOrder(asset, amount, direction, expirySec) ?: return "Could not send order"
         val rec = TradeRecord(id, null, asset, direction, amount, expirySec, demo, source, signalId, System.currentTimeMillis())
         _trades.update { (listOf(rec) + it).take(500) }
