@@ -61,12 +61,14 @@ private const val HOOK_JS = """
 
 private const val LOGIN_URL = "https://pocketoption.com/en/login/"
 private const val DEMO_URL = "https://pocketoption.com/en/cabinet/demo-quick-high-low/"
+private const val REAL_URL = "https://pocketoption.com/en/cabinet/quick-high-low/"
 
 @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
 @Composable
 fun LoginWebViewScreen(onCaptured: (SessionInfo) -> Unit, onClose: () -> Unit) {
     var demoOk by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf("Sign in below, then open the Demo account. Real-account sessions are not accepted.") }
+    var realOk by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("Sign in below. Then open Demo and/or Real so the app can capture each session.") }
     var webView by remember { mutableStateOf<WebView?>(null) }
     val main = remember { Handler(Looper.getMainLooper()) }
 
@@ -75,9 +77,11 @@ fun LoginWebViewScreen(onCaptured: (SessionInfo) -> Unit, onClose: () -> Unit) {
             Text(status)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AssistChip(onClick = {}, label = { Text(if (demoOk) "Demo captured ✓" else "Demo: not yet") })
+                AssistChip(onClick = {}, label = { Text(if (realOk) "Real captured ✓" else "Real: not yet") })
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { webView?.loadUrl(DEMO_URL) }) { Text("Open Demo") }
+                OutlinedButton(onClick = { webView?.loadUrl(REAL_URL) }) { Text("Open Real") }
                 Button(onClick = onClose) { Text("Done") }
             }
         }
@@ -97,13 +101,9 @@ fun LoginWebViewScreen(onCaptured: (SessionInfo) -> Unit, onClose: () -> Unit) {
                         if (!SsidParser.looksLikeUsableAuth(frame)) return
                         val info = try { SsidParser.parse(frame, url, ua) } catch (e: Exception) { return }
                         main.post {
-                            if (!info.isDemo) {
-                                status = "Real-account session ignored. This app is locked to Demo."
-                                return@post
-                            }
                             onCaptured(info)
-                            demoOk = true
-                            status = "Demo session captured. Tap Done to return to the trading dashboard."
+                            if (info.isDemo) demoOk = true else realOk = true
+                            status = "Captured ${info.describe()}. " + if (!demoOk || !realOk) "Open the other account too if you want both." else "Both captured, tap Done."
                         }
                     }
                 }, "PTBridge")
