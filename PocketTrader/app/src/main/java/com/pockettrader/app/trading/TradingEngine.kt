@@ -165,8 +165,10 @@ class TradingEngine(context: Context) {
 
     private fun requestHistory() {
         val c = _strategy.value
-        client.requestHistory(_asset.value, c.timeframeSec, 500)
-        scope.launch { delay(400); client.requestHistory(_asset.value, c.higherTimeframeSec, maxOf(c.htfEmaPeriod + 20, 500)) }
+        // Request a larger lower-timeframe sample so the 500-candle strategy has
+        // room to warm up AND produce trades with future candles for expiry.
+        client.requestHistory(_asset.value, c.timeframeSec, 3000)
+        scope.launch { delay(400); client.requestHistory(_asset.value, c.higherTimeframeSec, maxOf(c.htfEmaPeriod + 100, 500)) }
     }
 
     fun updateStrategy(c: StrategyConfig) {
@@ -276,7 +278,10 @@ class TradingEngine(context: Context) {
         var i = 0
         while (i + barsToExpiry < candles.size) {
             val current = candles[i]
-            val htfPrefix = higher.filter { it.startSec <= current.startSec }
+            // Only use higher-timeframe bars that were fully closed by this
+            // signal candle's close; never leak a future/incomplete HTF candle.
+            val signalCloseSec = current.startSec + cfg.timeframeSec
+            val htfPrefix = higher.filter { it.startSec + cfg.higherTimeframeSec <= signalCloseSec }
             val decision = Strategies.evaluate(cfg, candles.subList(0, i + 1), htfPrefix)
             if (decision == null) {
                 i++
@@ -300,9 +305,11 @@ class TradingEngine(context: Context) {
             losses = losses,
             draws = draws,
             winRate = rate,
-            note = if (candles.isEmpty()) "No historical candles loaded. Connect and load market history first."
-                else if (trades == 0) "No qualifying setups in the loaded sample. Load more candles or test another strategy."
-                else "Tested " + candles.size + " loaded candles on " + _asset.value + ".",
+            note = if (candles.isEmpty()) "No historical candles loaded. Connect to Pocket Option and select this market to request history."
+                else if (cfg.type == com.pockettrader.app.signals.StrategyType.CANDLE_500_CONFLUENCE && candles.size <= 500 + barsToExpiry)
+                    "Only ${candles.size} candles are available. The 500-candle strategy needs more than 500 warm-up candles plus future expiry bars. Reconnect or reload history."
+                else if (trades == 0) "Tested ${candles.size} candles but found no qualifying setups. Try another strategy/timeframe or load a longer sample."
+                else "Tested ${candles.size} loaded candles on ${_asset.value}; entries use the next candle open and exits use the expiry candle close.",
         )
     }
 
