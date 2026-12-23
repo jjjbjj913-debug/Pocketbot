@@ -270,14 +270,6 @@ fun AutoScreen(engine: TradingEngine, onMessage: (String) -> Unit) {
     val account by engine.account.collectAsStateWithLifecycle()
     val conn by engine.connState.collectAsStateWithLifecycle()
     val cfg by engine.strategy.collectAsStateWithLifecycle()
-    var confirmRealAuto by remember { mutableStateOf(false) }
-    if (confirmRealAuto) {
-        AlertDialog(onDismissRequest = { confirmRealAuto = false },
-            title = { Text("Autotrade with REAL money?") },
-            text = { Text("The autotrader will place real trades of ${"%.2f".format(risk.stake)} each without asking, until a limit is hit or you press STOP. Signals are not guaranteed.") },
-            confirmButton = { TextButton(onClick = { confirmRealAuto = false; engine.setAuto(true) }) { Text("Start on Real", color = Red) } },
-            dismissButton = { TextButton(onClick = { confirmRealAuto = false }) { Text("Cancel") } })
-    }
     Column(Modifier.fillMaxSize().padding(12.dp).verticalScroll(rememberScrollState())) {
         Text("Autotrader executes signals from: ${cfg.type.label}", fontWeight = FontWeight.Bold)
         Text("Status: $status")
@@ -285,13 +277,10 @@ fun AutoScreen(engine: TradingEngine, onMessage: (String) -> Unit) {
         Spacer(Modifier.height(8.dp))
         if (!auto) {
             Button(onClick = {
-                when {
-                    conn != ConnState.CONNECTED -> onMessage("Connect first (Trade tab).")
-                    account == AccountType.REAL -> confirmRealAuto = true
-                    else -> engine.setAuto(true)
-                }
+                if (conn != ConnState.CONNECTED) onMessage("Connect first (Trade tab).")
+                else engine.setAuto(true)
             }, modifier = Modifier.fillMaxWidth().height(52.dp), colors = ButtonDefaults.buttonColors(containerColor = Green)) {
-                Text("Start autotrader on ${account.name}")
+                Text("Start demo autotrader")
             }
         } else {
             Button(onClick = { engine.emergencyStop() }, modifier = Modifier.fillMaxWidth().height(72.dp), colors = ButtonDefaults.buttonColors(containerColor = Red)) {
