@@ -115,6 +115,7 @@ fun TradeScreen(engine: TradingEngine, onMessage: (String) -> Unit) {
     var amount by rememberSaveable { mutableStateOf("1") }
     var expiry by rememberSaveable { mutableStateOf(60) }
     var filter by rememberSaveable { mutableStateOf("") }
+    val current = assets.firstOrNull { it.symbol == asset }
     Column(Modifier.fillMaxSize().padding(12.dp)) {
         if (conn != ConnState.CONNECTED) {
             Row(verticalAlignment = Alignment.CenterVertically) {
