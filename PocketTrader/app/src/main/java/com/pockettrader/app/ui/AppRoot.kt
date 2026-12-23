@@ -1,6 +1,8 @@
 package com.pockettrader.app.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -195,12 +197,6 @@ fun TradeScreen(engine: TradingEngine, onMessage: (String) -> Unit) {
         }
         Text(current?.name ?: asset, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Text("Price ${price?.let { "%.5f".format(it) } ?: "waiting…"}   Payout ${current?.payout?.let { "$it%" } ?: "-"}", fontSize = 16.sp)
-        Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(amount, { amount = it.filter { c -> c.isDigit() || c == '.' } }, label = { Text("Amount") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.width(120.dp), singleLine = true)
-            ExpiryPicker(expiry) { expiry = it }
-        }
         Spacer(Modifier.height(8.dp))
         TactilePanel {
             Text("TRADE SIZE & EXPIRY", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MutedText)
