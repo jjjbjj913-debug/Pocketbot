@@ -9,6 +9,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import com.pockettrader.app.ui.AppRoot
+import com.pockettrader.app.ui.UpdateChecker
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -18,7 +19,10 @@ class MainActivity : ComponentActivity() {
         }
         val engine = (application as App).engine
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) { AppRoot(engine) }
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                AppRoot(engine)
+                UpdateChecker()
+            }
         }
     }
 }
