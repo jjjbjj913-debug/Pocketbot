@@ -106,7 +106,10 @@ private fun findUpdate(context: Context): ReleaseUpdate? {
 }
 
 private fun compareVersions(releaseTag: String, currentVersion: String): Int {
-    fun parts(value: String) = value.trim().removePrefix("v").split(".").map { it.toIntOrNull() ?: 0 }
+    fun parts(value: String): List<Int> {
+        val version = Regex("\\d+(?:\\.\\d+)+").find(value)?.value ?: value.trim().removePrefix("v")
+        return version.split(".").map { it.toIntOrNull() ?: 0 }
+    }
     val a = parts(releaseTag)
     val b = parts(currentVersion)
     for (i in 0 until maxOf(a.size, b.size)) {
