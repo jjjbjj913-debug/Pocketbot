@@ -61,7 +61,6 @@ private const val HOOK_JS = """
 
 private const val LOGIN_URL = "https://pocketoption.com/en/login/"
 private const val DEMO_URL = "https://pocketoption.com/en/cabinet/demo-quick-high-low/"
-private const val REAL_URL = "https://pocketoption.com/en/cabinet/quick-high-low/"
 
 @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
 @Composable
