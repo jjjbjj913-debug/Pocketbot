@@ -15,6 +15,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -137,7 +139,7 @@ fun MarketScannerScreen(engine: TradingEngine, onTrade: () -> Unit) {
         }
         LazyColumn {
             items(ordered, key = { it.symbol }) { asset ->
-                val signal = signals.firstOrNull { it.asset == asset.symbol }
+                val signal = if (asset.symbol == selected) signals.firstOrNull { it.asset == asset.symbol } else null
                 Row(
                     Modifier.fillMaxWidth().padding(vertical = 4.dp).background(PanelCream, MaterialTheme.shapes.medium)
                         .border(1.5.dp, if (asset.symbol == selected) PanelGreen else PanelInk, MaterialTheme.shapes.medium)
@@ -193,6 +195,7 @@ fun StrategyLabScreen(engine: TradingEngine) {
 
 @Composable
 fun JournalScreen(engine: TradingEngine) {
+    val clipboard = LocalClipboardManager.current
     val trades by engine.trades.collectAsStateWithLifecycle()
     val account by engine.account.collectAsStateWithLifecycle()
     var filter by rememberSaveable { mutableStateOf("All") }
@@ -210,9 +213,30 @@ fun JournalScreen(engine: TradingEngine) {
         InsightPanel("Trade journal · " + account.name) {
             Text(scoped.size.toString() + " trades · " + closed.size + " closed", fontWeight = FontWeight.Bold)
             Text("Net result: " + "%+.2f".format(net), color = if (net >= 0) PanelGreen else PanelRed, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 listOf("All", "Open", "Closed").forEach { f -> FilterChip(filter == f, { filter = f }, { Text(f) }) }
             }
+            OutlinedButton(onClick = {
+                val csv = buildString {
+                    appendLine("timestamp,account,asset,direction,amount,expiry_seconds,source,status,net_profit,note")
+                    scoped.forEach { t ->
+                        val values = listOf(
+                            journalTime.format(Date(t.placedAtMs)),
+                            if (t.isDemo) "DEMO" else "REAL",
+                            t.asset,
+                            t.direction.label,
+                            t.amount.toString(),
+                            t.expirySec.toString(),
+                            t.source.name,
+                            t.status.name,
+                            t.netProfit?.toString() ?: "",
+                            t.note ?: ""
+                        )
+                        appendLine(values.joinToString(",") { "\"" + it.replace("\"", "\"\"") + "\"" })
+                    }
+                }
+                clipboard.setText(AnnotatedString(csv))
+            }, modifier = Modifier.fillMaxWidth()) { Text("COPY JOURNAL AS CSV") }
         }
         if (shown.isEmpty()) {
             Text("No trades in this filter yet.", color = PanelMuted)
