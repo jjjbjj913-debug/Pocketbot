@@ -190,16 +190,35 @@ fun TradeScreen(engine: TradingEngine, onMessage: (String) -> Unit) {
             dismissButton = { TextButton(onClick = { pending = null }) { Text("Cancel") } })
     }
 
-    Column(Modifier.fillMaxSize().padding(12.dp)) {
-        if (conn != ConnState.CONNECTED) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Not connected", Modifier.weight(1f))
-                Button(onClick = { engine.connect()?.let(onMessage) }) { Text("Connect") }
+    Column(Modifier.fillMaxSize().background(Color(0xFF090B10)).padding(horizontal = 14.dp, vertical = 12.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("TRADING TERMINAL", color = GoldAccent, fontWeight = FontWeight.Black, fontSize = 15.sp, letterSpacing = 1.2.sp)
+                Text("LIVE MARKET EXECUTION", color = MutedText, fontSize = 10.sp, letterSpacing = 1.sp)
+            }
+            Surface(color = if (conn == ConnState.CONNECTED) Color(0xFF123326) else Color(0xFF30251A), shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp)) {
+                Text(if (conn == ConnState.CONNECTED) "● CONNECTED" else "● OFFLINE", color = if (conn == ConnState.CONNECTED) GreenBuy else GoldAccent, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp))
             }
         }
-        Text(current?.name ?: asset, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        Text("Price ${price?.let { "%.5f".format(it) } ?: "waiting…"}   Payout ${current?.payout?.let { "$it%" } ?: "-"}", fontSize = 16.sp)
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(10.dp))
+        TactilePanel {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("SELECTED MARKET", color = MutedText, fontSize = 10.sp, letterSpacing = 1.sp)
+                    Text(current?.name ?: asset, fontSize = 19.sp, fontWeight = FontWeight.Bold, color = InkDark)
+                    Text(asset, fontSize = 11.sp, color = MutedText)
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text("LIVE PRICE", color = MutedText, fontSize = 10.sp)
+                    Text(price?.let { "%.5f".format(it) } ?: "—", color = GoldAccent, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text("Payout ${current?.payout?.let { "$it%" } ?: "—"}", color = GreenBuy, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+        if (conn != ConnState.CONNECTED) {
+            OutlinedButton(onClick = { engine.connect()?.let(onMessage) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) { Text("CONNECT TO MARKET") }
+        }
+        Spacer(Modifier.height(10.dp))
         TactilePanel {
             Text("TRADE SIZE & EXPIRY", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MutedText)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -223,14 +242,18 @@ fun TradeScreen(engine: TradingEngine, onMessage: (String) -> Unit) {
             }
         }
         Spacer(Modifier.height(12.dp))
-        OutlinedTextField(filter, { filter = it }, label = { Text("Search assets") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        LazyColumn(Modifier.fillMaxSize()) {
+        Text("AVAILABLE MARKETS", color = GoldAccent, fontWeight = FontWeight.Bold, fontSize = 11.sp, letterSpacing = 1.1.sp, modifier = Modifier.padding(vertical = 8.dp))
+        OutlinedTextField(filter, { filter = it }, label = { Text("Search markets") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
             items(assets.filter { filter.isBlank() || it.name.contains(filter, true) || it.symbol.contains(filter, true) }, key = { it.symbol }) { a ->
                 Row(Modifier.fillMaxWidth().clickable { engine.selectAsset(a.symbol) }
                     .background(if (a.symbol == asset) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
-                    .padding(vertical = 8.dp, horizontal = 4.dp)) {
-                    Text(a.name + if (a.isOtc) " (OTC)" else "", Modifier.weight(1f), color = if (a.isActive) Color.Unspecified else Color.Gray)
-                    Text(if (a.isActive) "${a.payout}%" else "closed", fontWeight = FontWeight.Bold)
+                    .padding(vertical = 10.dp, horizontal = 10.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text(a.name + if (a.isOtc) "  ·  OTC" else "", color = InkDark, fontWeight = FontWeight.SemiBold)
+                        Text(a.symbol, color = MutedText, fontSize = 10.sp)
+                    }
+                    Text(if (a.isActive) "${a.payout}% PAYOUT" else "CLOSED", fontWeight = FontWeight.Bold, color = if (a.isActive) GreenBuy else MutedText, fontSize = 11.sp)
                 }
             }
         }
