@@ -13,6 +13,12 @@ class SignalsTest {
         c(i, p, p + 0.5, p - 0.5, p + w, v)
     }
 
+    @Test fun candle500StrategyRequiresFullHistory() {
+        val cfg = StrategyConfig(type = StrategyType.CANDLE_500_CONFLUENCE)
+        assertNull(Strategies.evaluate(cfg, flat(499), emptyList()))
+        assertNull(Strategies.evaluate(cfg, flat(500), emptyList()))
+    }
+
     @Test fun aggregatorClosesOnTickAndClock() {
         val a = CandleAggregator(60)
         assertNull(a.onTick(0.5, 1.0)); assertNull(a.onTick(30.0, 2.0)); assertNull(a.onTick(59.9, 0.5))

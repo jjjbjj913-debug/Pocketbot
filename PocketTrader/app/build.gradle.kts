@@ -11,8 +11,8 @@ android {
         applicationId = "com.pockettrader.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = providers.gradleProperty("APP_VERSION_CODE").orNull?.toIntOrNull() ?: 1
+        versionName = providers.gradleProperty("APP_VERSION_NAME").orNull ?: "0.1.0"
         vectorDrawables { useSupportLibrary = true }
     }
 

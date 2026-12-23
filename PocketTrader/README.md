@@ -41,3 +41,10 @@ Not possible with binary options: grid/DCA, pairs trading, funding arbitrage.
 - ChipaDevTeam/BinaryOptionsTools-v2 (Rust): ssid.rs, connect.rs, regions json, modules/keep_alive.rs, trades.rs, deals.rs, balance.rs, assets.rs, subscriptions.rs, get_candles.rs, types.rs
 - ChipaDevTeam/PocketOptionAPI (python): client.py, issue #4 (openOrder frame)
 - BinaryOptionsTools-v2 discussion #87 (correct SSID format, demo vs real)
+
+
+## 500-candle strategy and automatic builds
+- Default strategy: 500-candle confluence. It waits for 500 closed candles and scores EMA trend, RSI, MACD momentum, ADX direction and a 20-candle breakout. It needs at least four confirmations plus aligned trend.
+- History requests ask for 500 signal-timeframe candles and at least 500 higher-timeframe candles.
+- Autotrading is user-started, retains the STOP control and configured risk limits, and requires explicit confirmation for Real.
+- Each push to `fix/demo-build` affecting PocketTrader or its workflow runs unit tests and builds a versioned APK artifact. Download the newest artifact from GitHub Actions. Android still requires user approval to install an APK; silent self-updates require managed distribution and a persistent signing key.

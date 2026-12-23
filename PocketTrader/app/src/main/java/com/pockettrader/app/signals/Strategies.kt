@@ -12,6 +12,7 @@ import com.pockettrader.app.protocol.Direction
  * funding-rate / basis arbitrage.
  */
 enum class StrategyType(val label: String, val description: String) {
+    CANDLE_500_CONFLUENCE("500-candle confluence", "Waits for 500 closed candles, then scores EMA trend, RSI, MACD momentum, ADX direction and a 20-candle breakout. Requires 4 of 5 confirmations."),
     AUTO_REGIME("Auto (regime by ADX)", "ADX>trend level: trend-following, then breakout. ADX<range level: mean reversion. In between: no trade."),
     TREND_MTF("Multi-timeframe trend", "Higher-TF EMA(200) sets the trend; lower-TF MACD or Supertrend cross after a pullback triggers the entry."),
     MEAN_REVERSION("Mean reversion (BB + RSI)", "Low touches/pierces lower Bollinger Band with RSI<30 = CALL; high touches upper band with RSI>70 = PUT."),
@@ -23,7 +24,7 @@ enum class StrategyType(val label: String, val description: String) {
 enum class TrendTrigger { MACD, SUPERTREND }
 
 data class StrategyConfig(
-    val type: StrategyType = StrategyType.AUTO_REGIME,
+    val type: StrategyType = StrategyType.CANDLE_500_CONFLUENCE,
     /** Lower (signal) timeframe in seconds: 60, 300 or 900. */
     val timeframeSec: Int = 60,
     /** Higher timeframe used by the trend filter, seconds (e.g. 900, 3600). */
@@ -52,12 +53,37 @@ data class Decision(val direction: Direction, val strategy: StrategyType, val re
 object Strategies {
 
     fun evaluate(cfg: StrategyConfig, ltf: List<Candle>, htf: List<Candle>): Decision? = when (cfg.type) {
+        StrategyType.CANDLE_500_CONFLUENCE -> candle500Confluence(ltf)
         StrategyType.AUTO_REGIME -> autoRegime(cfg, ltf, htf)
         StrategyType.TREND_MTF -> trendMtf(cfg, ltf, htf)
         StrategyType.MEAN_REVERSION -> meanReversion(cfg, ltf)
         StrategyType.BREAKOUT -> breakout(cfg, ltf)
         StrategyType.LIQUIDITY_SWEEP -> liquiditySweep(cfg, ltf)
         StrategyType.EMA_RSI -> emaRsi(cfg, ltf)
+    }
+
+    /** Scores five confirmations over the full 500 closed-candle sample. */
+    fun candle500Confluence(ltf: List<Candle>): Decision? {
+        if (ltf.size < 500) return null
+        val closes = ltf.map { it.close }; val highs = ltf.map { it.high }; val lows = ltf.map { it.low }
+        val n = ltf.lastIndex
+        val e50 = Indicators.ema(closes, 50); val e200 = Indicators.ema(closes, 200)
+        val rsi = Indicators.rsi(closes, 14); val macd = Indicators.macd(closes)
+        val adx = Indicators.adx(highs, lows, closes, 14)
+        val priorHigh = highs.subList(n - 20, n).maxOrNull() ?: return null
+        val priorLow = lows.subList(n - 20, n).minOrNull() ?: return null
+        if (listOf(e50[n], e200[n], rsi[n], macd.histogram[n], macd.histogram[n-1], adx.adx[n], adx.plusDi[n], adx.minusDi[n]).any { it.isNaN() }) return null
+        val up = closes[n] > e50[n] && e50[n] > e200[n]
+        val down = closes[n] < e50[n] && e50[n] < e200[n]
+        val bull = listOf(up, rsi[n] in 52.0..70.0, macd.histogram[n] > 0 && macd.histogram[n] > macd.histogram[n-1],
+            adx.adx[n] >= 20 && adx.plusDi[n] > adx.minusDi[n], closes[n] > priorHigh).count { it }
+        val bear = listOf(down, rsi[n] in 30.0..48.0, macd.histogram[n] < 0 && macd.histogram[n] < macd.histogram[n-1],
+            adx.adx[n] >= 20 && adx.minusDi[n] > adx.plusDi[n], closes[n] < priorLow).count { it }
+        return when {
+            up && bull >= 4 -> Decision(Direction.CALL, StrategyType.CANDLE_500_CONFLUENCE, "500-candle confluence: $bull/5 bullish confirmations")
+            down && bear >= 4 -> Decision(Direction.PUT, StrategyType.CANDLE_500_CONFLUENCE, "500-candle confluence: $bear/5 bearish confirmations")
+            else -> null
+        }
     }
 
     /** Last ADX value on the signal timeframe, or NaN if not enough data. */

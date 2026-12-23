@@ -153,8 +153,8 @@ class TradingEngine(context: Context) {
 
     private fun requestHistory() {
         val c = _strategy.value
-        client.requestHistory(_asset.value, c.timeframeSec, 300)
-        scope.launch { delay(400); client.requestHistory(_asset.value, c.higherTimeframeSec, maxOf(c.htfEmaPeriod + 20, 250)) }
+        client.requestHistory(_asset.value, c.timeframeSec, 500)
+        scope.launch { delay(400); client.requestHistory(_asset.value, c.higherTimeframeSec, maxOf(c.htfEmaPeriod + 20, 500)) }
     }
 
     fun updateStrategy(c: StrategyConfig) {
