@@ -34,6 +34,48 @@ import java.util.Date
 import java.util.Locale
 
 private val Green = Color(0xFF2E7D32)
+private val BgCream = Color(0xFFF6F1E3)
+private val SurfaceWhite = Color(0xFFFFFDF7)
+private val SurfaceAlt = Color(0xFFECE5D1)
+private val InkDark = Color(0xFF233022)
+private val MutedText = Color(0xFF657363)
+private val GreenBuy = Color(0xFF22B573)
+private val RedSell = Color(0xFFFF5A5F)
+private val GoldAccent = Color(0xFFFFCF48)
+private val SkySoft = Color(0xFFDCEEFF)
+
+@Composable
+private fun TactilePanel(content: @Composable ColumnScope.() -> Unit) {
+    Box(Modifier.fillMaxWidth()) {
+        Box(Modifier.matchParentSize().offset(y = 4.dp).background(InkDark, androidx.compose.foundation.shape.RoundedCornerShape(22.dp)))
+        Column(
+            Modifier.fillMaxWidth().background(SurfaceWhite, androidx.compose.foundation.shape.RoundedCornerShape(22.dp))
+                .border(2.5.dp, InkDark, androidx.compose.foundation.shape.RoundedCornerShape(22.dp)).padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp), content = content
+        )
+    }
+}
+
+@Composable
+private fun TactileTradeButton(
+    text: String,
+    color: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Box(modifier.padding(bottom = 4.dp)) {
+        Box(Modifier.matchParentSize().offset(y = 4.dp).background(InkDark, androidx.compose.foundation.shape.RoundedCornerShape(18.dp)))
+        Box(
+            Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(18.dp))
+                .background(color).border(2.5.dp, InkDark, androidx.compose.foundation.shape.RoundedCornerShape(18.dp))
+                .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 15.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(text, fontWeight = FontWeight.Bold, color = Color.White, fontSize = 17.sp)
+        }
+    }
+}
+
 private val Red = Color(0xFFC62828)
 private val hms = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
 
@@ -68,12 +110,13 @@ fun AppRoot(engine: TradingEngine) {
     message?.let { m -> AlertDialog(onDismissRequest = { message = null }, confirmButton = { TextButton(onClick = { message = null }) { Text("OK") } }, text = { Text(m) }) }
 
     Scaffold(
+        containerColor = BgCream,
         topBar = {
-            Column(Modifier.background(if (account == AccountType.REAL) Color(0xFF4A1010) else Color(0xFF10324A)).padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Column(Modifier.background(if (account == AccountType.REAL) Color(0xFFFFE3E4) else SurfaceAlt).padding(horizontal = 12.dp, vertical = 10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("PocketTrader", fontWeight = FontWeight.Bold)
-                        Text("${account.name} · ${connLabel(conn)} · Balance ${balance?.let { "%.2f".format(it) } ?: "-"}", fontSize = 13.sp)
+                        Text("PocketTrader", fontWeight = FontWeight.ExtraBold, color = InkDark, fontSize = 20.sp)
+                        Text("${account.name} · ${connLabel(conn)} · Balance ${balance?.let { "%.2f".format(it) } ?: "-"}", fontSize = 13.sp, color = InkDark)
                     }
                     SingleChoiceSegmentedButtonRow {
                         SegmentedButton(selected = account == AccountType.DEMO, onClick = { message = engine.switchAccount(AccountType.DEMO) },
@@ -91,7 +134,7 @@ fun AppRoot(engine: TradingEngine) {
             }
         },
         bottomBar = {
-            NavigationBar {
+            NavigationBar(containerColor = SurfaceAlt, contentColor = InkDark) {
                 Tab.entries.forEach { t ->
                     NavigationBarItem(selected = tab == t, onClick = { tab = t }, label = { Text(t.label) }, icon = {
                         Icon(when (t) {
@@ -103,7 +146,7 @@ fun AppRoot(engine: TradingEngine) {
             }
         },
     ) { pad ->
-        Box(Modifier.padding(pad).fillMaxSize()) {
+        Box(Modifier.padding(pad).fillMaxSize().background(BgCream)) {
             when (tab) {
                 Tab.TRADE -> TradeScreen(engine) { message = it }
                 Tab.SIGNALS -> SignalsScreen(engine)
@@ -159,13 +202,26 @@ fun TradeScreen(engine: TradingEngine, onMessage: (String) -> Unit) {
             ExpiryPicker(expiry) { expiry = it }
         }
         Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            listOf(Direction.CALL to Green, Direction.PUT to Red).forEach { (d, col) ->
-                Button(onClick = {
-                    if (account == AccountType.REAL) pending = d
-                    else engine.placeManual(d, amount.toDoubleOrNull() ?: 0.0, expiry)?.let(onMessage)
-                }, enabled = conn == ConnState.CONNECTED, colors = ButtonDefaults.buttonColors(containerColor = col),
-                    modifier = Modifier.weight(1f).height(56.dp)) { Text(if (d == Direction.CALL) "▲ HIGHER" else "▼ LOWER", fontSize = 18.sp) }
+        TactilePanel {
+            Text("TRADE SIZE & EXPIRY", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MutedText)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(amount, { amount = it.filter { c -> c.isDigit() || c == '.' } }, label = { Text("Amount") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f), singleLine = true)
+                ExpiryPicker(expiry) { expiry = it }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                TactileTradeButton("▲ HIGHER", GreenBuy, Modifier.weight(1f)) {
+                    if (conn == ConnState.CONNECTED) {
+                        if (account == AccountType.REAL) pending = Direction.CALL
+                        else engine.placeManual(Direction.CALL, amount.toDoubleOrNull() ?: 0.0, expiry)?.let(onMessage)
+                    }
+                }
+                TactileTradeButton("▼ LOWER", RedSell, Modifier.weight(1f)) {
+                    if (conn == ConnState.CONNECTED) {
+                        if (account == AccountType.REAL) pending = Direction.PUT
+                        else engine.placeManual(Direction.PUT, amount.toDoubleOrNull() ?: 0.0, expiry)?.let(onMessage)
+                    }
+                }
             }
         }
         Spacer(Modifier.height(12.dp))
