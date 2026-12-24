@@ -474,7 +474,10 @@ class TradingEngine(context: Context) {
         } ?: updateTrade({ it.status == TradeStatus.PENDING && it.asset == d.asset && Math.abs(it.amount - d.amount) < 1e-6 }) {
             it.copy(dealId = d.id, status = TradeStatus.OPEN)
         }
-        if (r != null) log("Trade opened ${r.asset} (deal ${d.id.take(8)})")
+        if (r != null) {
+            log("Trade opened ${r.asset} (deal ${d.id.take(8)})")
+            Notifier.opened(app, r)
+        }
     }
 
     private fun onOpenFailed(error: String, asset: String) {
@@ -482,6 +485,7 @@ class TradingEngine(context: Context) {
             it.copy(status = TradeStatus.FAILED, note = error)
         }
         log("Order rejected: $error")
+        Notifier.failed(app, asset.ifEmpty { "Unknown market" }, error)
         if (r?.source == TradeSource.AUTO) { riskManager.onRejected(); _riskState.value = riskManager.state }
     }
 
