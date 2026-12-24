@@ -283,7 +283,28 @@ fun SignalsScreen(engine: TradingEngine) {
     val cfg by engine.strategy.collectAsStateWithLifecycle()
     val asset by engine.selectedAsset.collectAsStateWithLifecycle()
     val counts by engine.candleCount.collectAsStateWithLifecycle()
+    val strength by engine.marketStrength.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize().padding(12.dp)) {
+        strength?.let { s ->
+            val strengthColor = when { s.score >= 80 -> GreenBuy; s.score >= 60 -> GoldAccent; else -> RedSell }
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = SurfaceWhite)) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("LIVE MARKET STRENGTH · $asset", color = MutedText, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                        Text("${s.direction.label.uppercase()} · ${s.label}", color = strengthColor, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp)
+                        Text("${s.score}/100", color = strengthColor, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp)
+                    }
+                    LinearProgressIndicator(progress = { s.score / 100f }, modifier = Modifier.fillMaxWidth().height(9.dp), color = strengthColor, trackColor = SurfaceAlt)
+                    Text(s.reason, color = MutedText, fontSize = 12.sp)
+                    Text("Green = strongest agreement · red = weakest agreement. Score is not a win probability.", color = MutedText, fontSize = 10.sp)
+                }
+            }
+        } ?: Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = SurfaceWhite)) {
+            Column(Modifier.padding(14.dp)) {
+                Text("SCANNING $asset", color = GoldAccent, fontWeight = FontWeight.Bold)
+                Text("Waiting for enough live candles to calculate market strength.", color = MutedText, fontSize = 12.sp)
+            }
+        }
         Text("Strategy-based signals. Not guaranteed. Past results do not predict future results.", color = Color(0xFFFFB300), fontSize = 13.sp)
         Text("${cfg.type.label} on $asset · ${expiryLabel(cfg.timeframeSec)} candles · HTF ${expiryLabel(cfg.higherTimeframeSec)} · expiry ${expiryLabel(cfg.expirySec)}", fontSize = 13.sp)
         Text("Candles loaded: ${counts.first} signal-TF, ${counts.second} higher-TF", fontSize = 12.sp, color = Color.Gray)
