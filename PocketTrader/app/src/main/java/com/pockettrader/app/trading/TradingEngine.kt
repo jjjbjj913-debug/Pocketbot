@@ -413,9 +413,12 @@ class TradingEngine(context: Context) {
     private fun autoExecute(sig: Signal) {
         val cfg = _strategy.value
         val payout = _assets.value.firstOrNull { it.symbol == sig.asset }?.payout
+        val strength = if (sig.asset == _asset.value) _marketStrength.value else synchronized(lock) { scannerEngines[sig.asset]?.strength }
         val block = when {
             connState.value != ConnState.CONNECTED -> "not connected"
             riskManager.isLate(sig.entryAtSec, client.serverNowSec()) -> "signal late (> ${_risk.value.maxSignalDelaySec}s)"
+            strength == null -> "market strength unavailable"
+            strength.score < 65 -> "strength below 65/100"
             payout != null && payout < cfg.minPayout -> "payout $payout% < ${cfg.minPayout}%"
             else -> riskManager.blockReason(dayKey())
         }
