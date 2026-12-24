@@ -72,7 +72,7 @@ private fun TactileTradeButton(
 private val Red = Color(0xFFE05252)
 private val hms = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
 
-enum class Tab(val label: String) { DESK("Desk"), HOME("Home"), TRADE("Trade"), ANALYZE("Analyze"), RACE("Race AI"), AUTO("Auto"), LOG("Journal"), ACCOUNT("Account") }
+enum class Tab(val label: String) { DESK("Desk"), HOME("Home"), TRADE("Trade"), ANALYZE("Analyze"), RACE("Race AI"), AUTO("Auto"), LOG("Journal"), MT5("MT5"), ACCOUNT("Account") }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -128,7 +128,7 @@ fun AppRoot(engine: TradingEngine) {
         },
         bottomBar = {
             var showMoreTabs by remember { mutableStateOf(false) }
-            val moreTabs = listOf(Tab.HOME, Tab.RACE, Tab.LOG, Tab.ACCOUNT)
+            val moreTabs = listOf(Tab.HOME, Tab.RACE, Tab.LOG, Tab.MT5, Tab.ACCOUNT)
             NavigationBar(
                 modifier = Modifier.navigationBarsPadding(),
                 containerColor = Color(0xFF10151D),
@@ -172,6 +172,7 @@ fun AppRoot(engine: TradingEngine) {
                                                 Tab.HOME -> Icons.Default.Home
                                                 Tab.RACE -> Icons.Default.SmartToy
                                                 Tab.LOG -> Icons.Default.List
+                                                Tab.MT5 -> Icons.Default.Web
                                                 else -> Icons.Default.AccountCircle
                                             }, contentDescription = null)
                                         },
@@ -200,6 +201,7 @@ fun AppRoot(engine: TradingEngine) {
                 Tab.RACE -> RaceLabScreen(engine)
                 Tab.AUTO -> AutoScreen(engine) { message = it }
                 Tab.LOG -> JournalScreen(engine)
+                Tab.MT5 -> Mt5TerminalScreen()
                 Tab.ACCOUNT -> AccountScreen(engine, onWebLogin = { showWebLogin = true }) { message = it }
             }
         }
