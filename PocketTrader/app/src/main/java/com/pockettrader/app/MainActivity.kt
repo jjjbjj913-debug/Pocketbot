@@ -41,7 +41,7 @@ class MainActivity : ComponentActivity() {
             ) {
                 CompositionLocalProvider(LocalContentColor provides Color(0xFFF4F6FA)) {
                     AppRoot(engine)
-                    UpdateChecker()
+                    UpdateChecker(engine)
                 }
             }
         }
