@@ -313,7 +313,7 @@ fun SignalsScreen(engine: TradingEngine) {
         Spacer(Modifier.height(8.dp))
         StrategyEditor(engine)
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
-        if (signals.isEmpty()) Text("No signals yet. Signals are checked at every candle close of the selected asset.")
+        if (signals.isEmpty()) Text("No signals yet. Signals are checked at candle close across subscribed active markets.")
         LazyColumn {
             items(signals, key = { "${it.asset}-${it.id}" }) { s ->
                 Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
