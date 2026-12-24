@@ -152,9 +152,9 @@ fun TradingDeskScreen(engine: TradingEngine, onOpenChart: () -> Unit) {
                 }
             }
             Column(Modifier.weight(0.95f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                DeskPanel("Top opportunity") {
+                DeskPanel("Strongest market bias") {
                     Text(best?.asset?.symbol ?: "SCANNING", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
-                    Text(best?.strength?.let { "${if (it.direction == Direction.CALL) "BUY" else "SELL"}  ·  ${it.label}" } ?: "Waiting for candles",
+                    Text(best?.strength?.let { "${if (it.direction == Direction.CALL) "BUY" else "SELL"} BIAS  ·  ${it.label}" } ?: "Waiting for candles",
                         color = best?.strength?.let { strengthTint(it.score) } ?: DeskMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     Text(best?.strength?.let { "${it.score}/100 strength" } ?: "—", color = DeskGold, fontSize = 12.sp)
                     LinearProgressIndicator(progress = (best?.strength?.score ?: 0) / 100f, modifier = Modifier.fillMaxWidth().height(6.dp),
@@ -197,7 +197,7 @@ fun TradingDeskScreen(engine: TradingEngine, onOpenChart: () -> Unit) {
                 }
             }
         }
-        Text("Scores rank technical agreement, not win probability. Auto trades only when a configured strategy emits a fresh signal and risk limits allow it.",
+        Text("Scores rank technical agreement, not win probability. Auto entries require a fresh strategy signal, strength of at least 65/100, payout and risk checks.",
             color = DeskMuted, fontSize = 9.sp)
     }
 }
@@ -249,8 +249,9 @@ private fun MarketRankRow(rank: Int, row: MarketScanRow, selected: Boolean, onCl
         Text(rank.toString().padStart(2, '0'), color = DeskMuted, fontSize = 9.sp, modifier = Modifier.width(24.dp))
         Column(Modifier.weight(1f)) {
             Text(row.asset.symbol + if (row.asset.isOtc) "  OTC" else "", color = if (selected) DeskGold else Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp)
-            Text(row.strength?.let { "${if (it.direction == Direction.CALL) "BUY" else "SELL"}  ·  ${it.label}" } ?: "Collecting candle data",
-                color = color, fontSize = 9.sp)
+            Text(row.lastSignal?.let { "SIGNAL: ${if (it.direction == Direction.CALL) "BUY" else "SELL"}" }
+                ?: row.strength?.let { "${if (it.direction == Direction.CALL) "BUY" else "SELL"} BIAS  ·  ${it.label}" }
+                ?: "Collecting candle data", color = color, fontSize = 9.sp)
         }
         Text(score?.let { "$it/100" } ?: "—", color = color, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
         Spacer(Modifier.width(8.dp))
