@@ -32,6 +32,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.ceil
+import kotlin.random.Random
 
 enum class AccountType { DEMO, REAL }
 enum class TradeSource { MANUAL, AUTO }
@@ -96,6 +97,8 @@ class TradingEngine(context: Context) {
     private val riskManager = RiskManager(_risk.value)
     private val learner = AdaptiveLearner(app)
     private val _learningStatus = MutableStateFlow(learner.summary()); val learningStatus: StateFlow<String> = _learningStatus
+    private val _learningPoints = MutableStateFlow(learner.points(true)); val learningPoints: StateFlow<Int> = _learningPoints
+    private var lastRandomTradeAtMs = 0L
     private val _riskState = MutableStateFlow(riskManager.state); val riskState: StateFlow<RiskState> = _riskState
     private val _auto = MutableStateFlow(false); val autoEnabled: StateFlow<Boolean> = _auto
     private val _autoStatus = MutableStateFlow("Off"); val autoStatus: StateFlow<String> = _autoStatus
@@ -338,6 +341,7 @@ class TradingEngine(context: Context) {
         }
         due.forEach { onSignal(it) }
         expireStaleTrades()
+        if (_auto.value) randomExploreIfReady()
     }
 
     // ---------------- signals & autotrader ----------------
@@ -351,14 +355,65 @@ class TradingEngine(context: Context) {
     }
 
     fun setAuto(on: Boolean, reason: String? = null) {
+        if (on && _account.value != AccountType.DEMO) {
+            _autoStatus.value = "Random learning mode requires a DEMO account"
+            log("Autotrader start blocked: random exploration is DEMO-only")
+            return
+        }
         if (_auto.value == on) return
         _auto.value = on
-        _autoStatus.value = if (on) "Running on ${_account.value}" else "Stopped" + (reason?.let { ": $it" } ?: "")
+        _autoStatus.value = if (on) "Random RL exploration · DEMO" else "Stopped" + (reason?.let { ": $it" } ?: "")
         log("Autotrader ${if (on) "STARTED on ${_account.value}" else "STOPPED"}${reason?.let { " ($it)" } ?: ""}")
         if (on) TradingService.start(app, _account.value) else TradingService.stop(app)
     }
 
+
     fun emergencyStop() = setAuto(false, "STOP pressed")
+
+    // Demo-only contextual-bandit exploration. Randomly samples markets and initially
+    // random directions, then favours the direction with the better learned Q value.
+    private fun randomExploreIfReady() {
+        if (!_auto.value || _account.value != AccountType.DEMO || connState.value != ConnState.CONNECTED) return
+        val cfg = _strategy.value
+        val now = System.currentTimeMillis()
+        if (now - lastRandomTradeAtMs < maxOf(5_000L, cfg.expirySec * 1_000L)) return
+        if (_trades.value.any { it.source == TradeSource.AUTO && it.status in setOf(TradeStatus.PENDING, TradeStatus.OPEN) }) return
+        val riskBlock = riskManager.blockReason(dayKey())
+        if (riskBlock != null) {
+            _autoStatus.value = "Paused: $riskBlock"
+            if (riskLimitHit(riskBlock)) setAuto(false, riskBlock)
+            return
+        }
+        val eligible = _assets.value.filter { it.isActive && it.payout >= cfg.minPayout }
+        if (eligible.isEmpty()) {
+            _autoStatus.value = "Waiting for eligible active markets"
+            return
+        }
+        val market = eligible[Random.nextInt(eligible.size)]
+        val strength = _marketRows.value.firstOrNull { it.asset.symbol == market.symbol }?.strength?.score ?: 50
+        val callKey = learner.stateKey("RANDOM_EXPLORATION", Direction.CALL.name, strength, true)
+        val putKey = learner.stateKey("RANDOM_EXPLORATION", Direction.PUT.name, strength, true)
+        val callQ = learner.estimate(callKey).qValue
+        val putQ = learner.estimate(putKey).qValue
+        val direction = if (Random.nextFloat() < 0.25f || callQ == putQ) {
+            if (Random.nextBoolean()) Direction.CALL else Direction.PUT
+        } else if (callQ > putQ) Direction.CALL else Direction.PUT
+        val key = if (direction == Direction.CALL) callKey else putKey
+        if (learner.shouldBlock(key)) {
+            _autoStatus.value = "Weak context avoided; exploring again"
+            lastRandomTradeAtMs = now
+            return
+        }
+        lastRandomTradeAtMs = now
+        _autoStatus.value = "Exploring ${market.symbol} ${direction.label}"
+        val error = place(market.symbol, _risk.value.stake, direction, cfg.expirySec, TradeSource.AUTO, null, key)
+        if (error != null) {
+            _autoStatus.value = "Exploration order failed: $error"
+            log("RL exploration order failed ${market.symbol}: $error")
+        } else {
+            log("RL exploration selected ${direction.label} ${market.symbol}; 25% random / 75% learned")
+        }
+    }
 
     /**
      * Candle-only directional backtest over the currently loaded selected-asset history.
@@ -505,7 +560,13 @@ class TradingEngine(context: Context) {
         log("Result ${r.asset}: $status ${"%+.2f".format(net)}")
         Notifier.result(app, r)
         client.refreshBalance()
-        r.learningKey?.let { key -> learner.learn(key, outcome); _learningStatus.value = learner.summary() }
+        r.learningKey?.let { key ->
+            learner.learn(key, outcome, r.isDemo)
+            _learningStatus.value = learner.summary()
+            if (r.isDemo) _learningPoints.value = learner.points(true)
+            log(if (outcome == TradeOutcome.WIN) "RL reward +1 point · DEMO total ${learner.points(true)}"
+                else "RL feedback recorded (${outcome.name}); no point awarded")
+        }
         if (r.source == TradeSource.AUTO) {
             riskManager.onClosed(net, dayKey()); _riskState.value = riskManager.state
             if (_auto.value) riskManager.blockReason(dayKey())?.takeIf { riskLimitHit(it) }?.let { setAuto(false, it) }
