@@ -72,7 +72,7 @@ data class BacktestResult(
  * signal generation, the autotrader with its risk limits, and the trade log.
  */
 class TradingEngine(context: Context) {
-    private data class MarketContext(val engine: SignalEngine, var price: Double? = null, var updatedAtMs: Long = 0L)
+    private data class MarketContext(val engine: SignalEngine, var price: Double? = null, var updatedAtMs: Long = 0L, var strength: MarketStrength? = null)
     private val app = context.applicationContext
     val store = SecureStore(app)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -235,7 +235,11 @@ class TradingEngine(context: Context) {
                             val context = scannerEngines[t.symbol] ?: return@synchronized null
                             context.price = t.price
                             context.updatedAtMs = now
-                            context.engine.onTick(t.symbol, t.timeSec, t.price, now)
+                            val signal = context.engine.onTick(t.symbol, t.timeSec, t.price, now)
+                            context.strength = Strategies.marketStrength(_strategy.value,
+                                context.engine.ltf.candles + listOfNotNull(context.engine.ltf.forming),
+                                context.engine.htf.candles + listOfNotNull(context.engine.htf.forming))
+                            signal
                         }
                         sig?.let { onSignal(it) }
                     }
@@ -265,6 +269,12 @@ class TradingEngine(context: Context) {
                 _candleCount.value = signalEngine.ltf.candles.size to signalEngine.htf.candles.size
                 _marketStrength.value = Strategies.marketStrength(c, signalEngine.ltf.candles + listOfNotNull(signalEngine.ltf.forming), signalEngine.htf.candles + listOfNotNull(signalEngine.htf.forming))
                 _chartCandles.value = (signalEngine.ltf.candles + listOfNotNull(signalEngine.ltf.forming)).takeLast(90)
+            } else {
+                scannerEngines[snap.asset]?.let { ctx ->
+                    ctx.strength = Strategies.marketStrength(c,
+                        ctx.engine.ltf.candles + listOfNotNull(ctx.engine.ltf.forming),
+                        ctx.engine.htf.candles + listOfNotNull(ctx.engine.htf.forming))
+                }
             }
             if (c.timeframeSec == snap.period || c.higherTimeframeSec == snap.period)
                 log("History " + snap.asset + " " + snap.period + "s: " + snap.candles.size + " candles, " + snap.ticks.size + " ticks")
@@ -303,13 +313,8 @@ class TradingEngine(context: Context) {
     private fun refreshMarketRows() {
         val cfg = _strategy.value
         val rows = _assets.value.map { market ->
-            val strength = if (market.symbol == _asset.value) _marketStrength.value else synchronized(lock) {
-                scannerEngines[market.symbol]?.let { ctx ->
-                    Strategies.marketStrength(cfg, ctx.engine.ltf.candles + listOfNotNull(ctx.engine.ltf.forming),
-                        ctx.engine.htf.candles + listOfNotNull(ctx.engine.htf.forming))
-                }
-            }
             val context = synchronized(lock) { scannerEngines[market.symbol] }
+            val strength = if (market.symbol == _asset.value) _marketStrength.value else context?.strength
             MarketScanRow(market, strength, if (market.symbol == _asset.value) _price.value else context?.price,
                 _signals.value.firstOrNull { it.asset == market.symbol }, context?.updatedAtMs ?: 0L)
         }.sortedWith(compareByDescending<MarketScanRow> { it.strength?.score ?: -1 }.thenByDescending { it.asset.payout })
@@ -329,7 +334,6 @@ class TradingEngine(context: Context) {
             }
         }
         due.forEach { onSignal(it) }
-        refreshMarketRows()
         expireStaleTrades()
     }
 
