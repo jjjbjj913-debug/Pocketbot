@@ -413,23 +413,41 @@ class TradingEngine(context: Context) {
     private fun autoExecute(sig: Signal) {
         val cfg = _strategy.value
         val payout = _assets.value.firstOrNull { it.symbol == sig.asset }?.payout
-        val strength = if (sig.asset == _asset.value) _marketStrength.value else synchronized(lock) { scannerEngines[sig.asset]?.strength }
+        // Recalculate strength from the exact market's latest candle snapshot. This avoids
+        // relying on a stale selected-market value when a signal comes from another scanner row.
+        val strength = synchronized(lock) {
+            val candles = if (sig.asset == _asset.value) signalEngine else scannerEngines[sig.asset]?.engine
+            candles?.let { engine ->
+                Strategies.marketStrength(
+                    cfg,
+                    engine.ltf.candles + listOfNotNull(engine.ltf.forming),
+                    engine.htf.candles + listOfNotNull(engine.htf.forming)
+                )
+            }
+        }
         val block = when {
             connState.value != ConnState.CONNECTED -> "not connected"
             riskManager.isLate(sig.entryAtSec, client.serverNowSec()) -> "signal late (> ${_risk.value.maxSignalDelaySec}s)"
-            strength == null -> "market strength unavailable"
-            strength.score < 65 -> "strength below 65/100"
+            strength == null -> "strength unavailable (need more live candles)"
+            strength.direction != sig.direction -> "strength points ${strength.direction.label}, signal is ${sig.direction.label}"
+            strength.score < 65 -> "strength ${strength.score}/100 is below 65"
             payout != null && payout < cfg.minPayout -> "payout $payout% < ${cfg.minPayout}%"
             else -> riskManager.blockReason(dayKey())
         }
         if (block != null) {
-            _autoStatus.value = "Skipped signal #${sig.id}: $block"
-            log("Autotrader skipped signal #${sig.id}: $block")
+            _autoStatus.value = "Skipped ${sig.asset}: $block"
+            log("Autotrader skipped signal #${sig.id} ${sig.asset}: $block")
             if (riskLimitHit(block)) setAuto(false, block)
             return
         }
+        _autoStatus.value = "Sending ${sig.direction.label} ${sig.asset} · strength ${strength!!.score}/100"
         val err = place(sig.asset, _risk.value.stake, sig.direction, sig.expirySec, TradeSource.AUTO, sig.id)
-        if (err != null) log("Autotrader order error: $err")
+        if (err != null) {
+            _autoStatus.value = "Order failed ${sig.asset}: $err"
+            log("Autotrader order error: $err")
+        } else {
+            _autoStatus.value = "Order sent ${sig.direction.label} ${sig.asset} · ${strength.score}/100"
+        }
     }
 
     private fun riskLimitHit(reason: String) =
