@@ -73,7 +73,7 @@ fun UpdateChecker(engine: TradingEngine) {
             title = { Text(remote.title) },
             text = {
                 androidx.compose.foundation.layout.Column {
-                    Text("Version \${remote.version} is ready. Apply these changes inside PocketTrader without installing an APK?")
+                    Text("Version ${remote.version} is ready. Apply these changes inside PocketTrader without installing an APK?")
                     remote.notes.forEach { Text("• $it") }
                 }
             },
@@ -83,7 +83,7 @@ fun UpdateChecker(engine: TradingEngine) {
                         engine.updateStrategy(remote.config)
                         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt(APPLIED_VERSION, remote.version).apply()
                         update = null
-                        appliedMessage = "Remote update \${remote.version} applied. Strategy settings have been updated."
+                        appliedMessage = "Remote update ${remote.version} applied. Strategy settings have been updated."
                     } catch (_: Exception) {
                         error = "The update could not be applied. Your existing settings were kept."
                     }
