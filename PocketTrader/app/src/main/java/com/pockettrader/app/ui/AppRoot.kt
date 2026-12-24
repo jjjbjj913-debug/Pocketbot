@@ -72,7 +72,7 @@ private fun TactileTradeButton(
 private val Red = Color(0xFFE05252)
 private val hms = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
 
-enum class Tab(val label: String) { DESK("Desk"), HOME("Home"), TRADE("Trade"), ANALYZE("Analyze"), AUTO("Auto"), LOG("Journal"), ACCOUNT("Account") }
+enum class Tab(val label: String) { DESK("Desk"), HOME("Home"), TRADE("Trade"), ANALYZE("Analyze"), RACE("Race AI"), AUTO("Auto"), LOG("Journal"), ACCOUNT("Account") }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -135,7 +135,7 @@ fun AppRoot(engine: TradingEngine) {
                             Tab.HOME -> Icons.Default.Home
                             Tab.TRADE -> Icons.Default.ShowChart
                             Tab.ANALYZE -> Icons.Default.QueryStats
-                            Tab.AUTO -> Icons.Default.SmartToy
+                            Tab.RACE -> Icons.Default.Route\n                            Tab.AUTO -> Icons.Default.SmartToy
                             Tab.LOG -> Icons.Default.List
                             Tab.ACCOUNT -> Icons.Default.AccountCircle
                         }, null)
@@ -156,7 +156,7 @@ fun AppRoot(engine: TradingEngine) {
                 )
                 Tab.TRADE -> TradeScreen(engine) { message = it }
                 Tab.ANALYZE -> AnalyzeScreen(engine) { tab = Tab.TRADE }
-                Tab.AUTO -> AutoScreen(engine) { message = it }
+                Tab.RACE -> RaceLabScreen(engine)\n                Tab.AUTO -> AutoScreen(engine) { message = it }
                 Tab.LOG -> JournalScreen(engine)
                 Tab.ACCOUNT -> AccountScreen(engine, onWebLogin = { showWebLogin = true }) { message = it }
             }
