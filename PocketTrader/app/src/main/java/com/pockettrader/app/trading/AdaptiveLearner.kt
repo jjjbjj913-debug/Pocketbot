@@ -30,8 +30,10 @@ class AdaptiveLearner(context: Context) {
         return Estimate(n, rate, q)
     }
 
+    fun points(isDemo: Boolean): Int = prefs.getInt("points.${if (isDemo) "DEMO" else "REAL"}", 0)
+
     @Synchronized
-    fun learn(key: String, outcome: TradeOutcome) {
+    fun learn(key: String, outcome: TradeOutcome, isDemo: Boolean) {
         val old = estimate(key)
         val reward = when (outcome) {
             TradeOutcome.WIN -> 1.0
@@ -40,7 +42,12 @@ class AdaptiveLearner(context: Context) {
         }
         val alpha = 0.15
         val nextQ = old.qValue + alpha * (reward - old.qValue)
-        prefs.edit().putFloat("$key.q", nextQ.toFloat()).putInt("$key.n", old.samples + 1).apply()
+        val edit = prefs.edit().putFloat("$key.q", nextQ.toFloat()).putInt("$key.n", old.samples + 1)
+        if (outcome == TradeOutcome.WIN) {
+            val pointsKey = "points.${if (isDemo) "DEMO" else "REAL"}"
+            edit.putInt(pointsKey, points(isDemo) + 1)
+        }
+        edit.apply()
     }
 
     /** Conservative guard: do not act on a context repeatedly shown to be poor. */
@@ -52,6 +59,6 @@ class AdaptiveLearner(context: Context) {
     fun summary(): String {
         val entries = prefs.all.keys.filter { it.endsWith(".n") }
         val samples = entries.sumOf { (prefs.getInt(it, 0)) }
-        return "RL LEARNER · $samples outcomes stored"
+        return "RL LEARNER · $samples outcomes · ${points(true)} DEMO points · ${points(false)} REAL points"
     }
 }
