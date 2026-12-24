@@ -23,6 +23,24 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
+      # Reuse one debug signing key so every APK update has the same certificate.
+      - name: Restore stable Android signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: deriv-mt5-debug-signing-key-v1
+      - name: Create stable Android signing key if missing
+        run: |
+          mkdir -p ~/.android
+          if [ ! -f ~/.android/debug.keystore ]; then
+            keytool -genkeypair -v \\
+              -keystore ~/.android/debug.keystore \\
+              -storepass android \\
+              -alias androiddebugkey \\
+              -keypass android \\
+              -keyalg RSA -keysize 2048 -validity 10000 \\
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
       - name: Build standalone APK
         working-directory: DerivMT5
         run: gradle --no-daemon test assembleDebug -Pandroid.useAndroidX=true -PAPP_VERSION_CODE="${{ github.run_number }}" -PAPP_VERSION_NAME="0.1.${{ github.run_number }}"
