@@ -1,119 +1,227 @@
 package com.derivmt5.mobile
 
-import android.app.Activity
 import android.os.Bundle
-import android.graphics.Color
-import android.view.Gravity
-import android.view.ViewGroup
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.content.Intent
-import android.net.Uri
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.TextView
 
-class MainActivity : Activity() {
-    private lateinit var web: WebView
-    private lateinit var status: TextView
+private val Bg = Color(0xFF0B0E13)
+private val Panel = Color(0xFF151A23)
+private val Panel2 = Color(0xFF10151D)
+private val Gold = Color(0xFFF2C94C)
+private val Green = Color(0xFF16A36A)
+private val Red = Color(0xFFE05252)
+private val Muted = Color(0xFF8993A3)
+private val White = Color(0xFFF1F4F8)
 
+private enum class Page(val label: String) {
+    DESK("Desk"), TRADE("Trade"), ANALYZE("Analyze"), AUTO("Auto"),
+    HOME("Home"), RACE("Race AI"), JOURNAL("Journal"), ACCOUNT("Account")
+}
+
+class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = Color.rgb(8, 15, 25)
-        window.navigationBarColor = Color.rgb(8, 15, 25)
-        buildInterface()
+        window.statusBarColor = android.graphics.Color.rgb(11,14,19)
+        window.navigationBarColor = android.graphics.Color.rgb(16,21,29)
+        setContent { DerivApp() }
     }
+}
 
-    private fun buildInterface() {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(8, 15, 25))
-        }
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(18, 18, 18, 12)
-            setBackgroundColor(Color.rgb(14, 25, 39))
-        }
-        header.addView(TextView(this).apply {
-            text = "DERIV MT5 AI"
-            textSize = 20f
-            setTextColor(Color.rgb(92, 220, 180))
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-        })
-        header.addView(TextView(this).apply {
-            text = "Standalone terminal workspace"
-            textSize = 12f
-            setTextColor(Color.LTGRAY)
-        })
-        val controls = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        controls.addView(Button(this).apply {
-            text = "AUTOMATION IN DEVELOPMENT"
-            isEnabled = false
-        }, LinearParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        controls.addView(Button(this).apply {
-            text = "RELOAD"
-            setOnClickListener { web.reload() }
-        })
-        controls.addView(Button(this).apply {
-            text = "OPEN"
-            setOnClickListener {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(web.url ?: HUB_URL)))
-            }
-        })
-        header.addView(controls)
-        status = TextView(this).apply {
-            text = "Terminal ready. Sign in directly on Deriv."
-            textSize = 12f
-            setTextColor(Color.rgb(180, 195, 210))
-            setPadding(2, 8, 2, 2)
-        }
-        header.addView(status)
-        root.addView(header)
-        web = WebView(this).apply {
-            setBackgroundColor(Color.rgb(8, 15, 25))
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.databaseEnabled = true
-            settings.javaScriptCanOpenWindowsAutomatically = true
-            settings.setSupportMultipleWindows(false)
-            settings.loadsImagesAutomatically = true
-            webChromeClient = object : WebChromeClient() {
-                override fun onReceivedTitle(view: WebView?, title: String?) {
-                    status.text = title?.take(100) ?: "Deriv terminal"
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DerivApp() {
+    var page by remember { mutableStateOf(Page.DESK) }
+    var more by remember { mutableStateOf(false) }
+    var auto by remember { mutableStateOf(false) }
+    var demo by remember { mutableStateOf(true) }
+    var terminal by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("MT5 CONNECTION NOT YET ACTIVE") }
+
+    Scaffold(
+        containerColor = Bg,
+        topBar = {
+            Column(Modifier.fillMaxWidth().background(Panel2).padding(horizontal=16.dp, vertical=11.dp)) {
+                Row(verticalAlignment=Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("DERIV MT5 AI", color=Gold, fontWeight=FontWeight.Black, fontSize=17.sp, letterSpacing=1.3.sp)
+                        Text(if (demo) "DEMO ACCOUNT  ·  $status" else "REAL ACCOUNT  ·  $status", color=Muted, fontSize=10.sp)
+                    }
+                    SingleChoiceSegmentedButtonRow {
+                        SegmentedButton(selected=demo,onClick={demo=true},shape=SegmentedButtonDefaults.itemShape(0,2)){Text("Demo")}
+                        SegmentedButton(selected=!demo,onClick={demo=false},shape=SegmentedButtonDefaults.itemShape(1,2)){Text("Real")}
+                    }
+                }
+                if (auto) {
+                    Button(onClick={auto=false}, modifier=Modifier.fillMaxWidth().padding(top=7.dp).height(48.dp),
+                        colors=ButtonDefaults.buttonColors(containerColor=Red)) {
+                        Text("STOP AUTOTRADER", fontWeight=FontWeight.Black)
+                    }
                 }
             }
-            webViewClient = object : WebViewClient() {
-                override fun onPageFinished(view: WebView?, url: String?) {
-                    status.text = "Connected page: " + (url ?: "Deriv")
+        },
+        bottomBar = {
+            NavigationBar(containerColor=Panel2, contentColor=White) {
+                listOf(Page.DESK,Page.TRADE,Page.ANALYZE,Page.AUTO).forEach { p ->
+                    NavigationBarItem(selected=page==p,onClick={page=p},
+                        icon={Icon(when(p){Page.DESK->Icons.Default.Dashboard;Page.TRADE->Icons.Default.ShowChart;Page.ANALYZE->Icons.Default.QueryStats;else->Icons.Default.SmartToy},null)},
+                        label={Text(p.label,fontSize=10.sp)},alwaysShowLabel=true)
+                }
+                NavigationBarItem(selected=page in listOf(Page.HOME,Page.RACE,Page.JOURNAL,Page.ACCOUNT),
+                    onClick={more=!more},icon={Icon(Icons.Default.MoreHoriz,null)},label={Text("More",fontSize=10.sp)},alwaysShowLabel=true)
+                DropdownMenu(expanded=more,onDismissRequest={more=false}) {
+                    listOf(Page.HOME,Page.RACE,Page.JOURNAL,Page.ACCOUNT).forEach { p ->
+                        DropdownMenuItem(text={Text(p.label)},onClick={page=p;more=false})
+                    }
                 }
             }
-            loadUrl(HUB_URL)
         }
-        root.addView(web, LinearParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        setContentView(root)
-    }
-
-    private fun LinearParams(w: Int, h: Int, weight: Float = 0f) =
-        LinearLayout.LayoutParams(w, h, weight)
-
-    @Deprecated("Deprecated in Android 13; retained for WebView back navigation compatibility")
-    override fun onBackPressed() {
-        if (::web.isInitialized && web.canGoBack()) web.goBack() else super.onBackPressed()
-    }
-
-    override fun onDestroy() {
-        if (::web.isInitialized) {
-            web.stopLoading()
-            web.destroy()
+    ) { padding ->
+        Box(Modifier.fillMaxSize().padding(padding).background(Bg)) {
+            when(page) {
+                Page.DESK -> DeskScreen(onTrade={page=Page.TRADE},onAuto={page=Page.AUTO},onAnalyze={page=Page.ANALYZE},connected=status.contains("CONNECTED"))
+                Page.HOME -> DeskScreen(onTrade={page=Page.TRADE},onAuto={page=Page.AUTO},onAnalyze={page=Page.ANALYZE},connected=status.contains("CONNECTED") )
+                Page.TRADE -> TradeScreen(onOpen={terminal=true})
+                Page.ANALYZE -> AnalyzeScreen()
+                Page.AUTO -> AutoScreen(auto,{auto=it},demo)
+                Page.RACE -> RaceScreen()
+                Page.JOURNAL -> JournalScreen()
+                Page.ACCOUNT -> AccountScreen(onOpen={terminal=true},demo=demo)
+            }
         }
-        super.onDestroy()
     }
+    if (terminal) {
+        AlertDialog(onDismissRequest={terminal=false},title={Text("Deriv MT5 terminal")},
+            text={Text("The terminal opens in a separate browser workspace. This initial interface does not yet read MT5 account data or execute trades automatically.")},
+            confirmButton={TextButton(onClick={terminal=false; status="TERMINAL OPEN IN BROWSER";}){Text("Continue")}},
+            dismissButton={TextButton(onClick={terminal=false}){Text("Cancel")}})
+    }
+}
 
-    companion object {
-        private const val HUB_URL = "https://home.deriv.com/"
+@Composable private fun PanelCard(content:@Composable ColumnScope.()->Unit) {
+    Column(Modifier.fillMaxWidth().background(Panel,RoundedCornerShape(16.dp))
+        .border(1.dp,Color(0xFF293241),RoundedCornerShape(16.dp)).padding(14.dp),
+        verticalArrangement=Arrangement.spacedBy(9.dp),content=content)
+}
+@Composable private fun Header(title:String, subtitle:String) {
+    Column(verticalArrangement=Arrangement.spacedBy(3.dp)) {
+        Text(title,color=Gold,fontWeight=FontWeight.Black,fontSize=16.sp,letterSpacing=1.sp)
+        Text(subtitle,color=Muted,fontSize=10.sp,letterSpacing=.8.sp)
+    }
+}
+@Composable private fun Metric(label:String,value:String,accent:Color=White,modifier:Modifier=Modifier) {
+    Column(modifier.background(Panel2,RoundedCornerShape(12.dp)).padding(11.dp)) {
+        Text(label,color=Muted,fontSize=9.sp,fontWeight=FontWeight.Bold)
+        Text(value,color=accent,fontWeight=FontWeight.ExtraBold,fontSize=17.sp)
+    }
+}
+@Composable private fun DeskScreen(onTrade:()->Unit,onAuto:()->Unit,onAnalyze:()->Unit,connected:Boolean) {
+    LazyColumn(Modifier.fillMaxSize().padding(14.dp),verticalArrangement=Arrangement.spacedBy(11.dp)) {
+        item { Header("TRADING DESK","DERIV MT5 · AI-ASSISTED WORKSPACE") }
+        item { Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            Metric("CONNECTION",if(connected)"LIVE" else "OFFLINE",if(connected)Green else Red,Modifier.weight(1f))
+            Metric("ACCOUNT","DEMO",Gold,Modifier.weight(1f))
+        } }
+        item { PanelCard {
+            Text("ACCOUNT OVERVIEW",color=Muted,fontSize=10.sp,fontWeight=FontWeight.Bold)
+            Text("--",color=White,fontSize=30.sp,fontWeight=FontWeight.Black)
+            Text("Balance will appear when an authenticated MT5 data connection is implemented.",color=Muted,fontSize=11.sp)
+        } }
+        item { Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            Metric("OPEN POSITIONS","--",Gold,Modifier.weight(1f))
+            Metric("TODAY P/L","--",Green,Modifier.weight(1f))
+        } }
+        item { PanelCard {
+            Text("QUICK ACTIONS",color=Gold,fontWeight=FontWeight.Bold)
+            ActionRow("Open trading terminal","Access Deriv",onTrade)
+            ActionRow("Analyze market","Signal scanner",onAnalyze)
+            ActionRow("AutoTrader","Automation controls",onAuto)
+        } }
+        item { PanelCard {
+            Text("SYSTEM STATUS",color=Gold,fontWeight=FontWeight.Bold)
+            Text("UI foundation ready. MT5 data bridge and order execution are still to be connected.",color=Muted,fontSize=12.sp)
+        } }
+    }
+}
+@Composable private fun ActionRow(title:String,sub:String,onClick:()->Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick=onClick).padding(vertical=7.dp),verticalAlignment=Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) { Text(title,color=White,fontWeight=FontWeight.Bold); Text(sub,color=Muted,fontSize=10.sp) }
+        Icon(Icons.Default.ChevronRight,null,tint=Gold)
+    }
+}
+@Composable private fun TradeScreen(onOpen:()->Unit) {
+    Column(Modifier.fillMaxSize().padding(14.dp),verticalArrangement=Arrangement.spacedBy(11.dp)) {
+        Header("TRADING TERMINAL","MT5 ACCOUNT · SYMBOLS · ORDER MANAGEMENT")
+        PanelCard {
+            Text("DERIV MT5 WEB TERMINAL",color=White,fontWeight=FontWeight.Bold)
+            Text("Sign in through Deriv's official terminal. This wrapper does not yet read charts, positions, or place orders.",color=Muted,fontSize=12.sp)
+            Button(onClick=onOpen,modifier=Modifier.fillMaxWidth(),colors=ButtonDefaults.buttonColors(containerColor=Green)){Text("OPEN DERIV TERMINAL")}
+        }
+        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            Metric("SYMBOL","--",Gold,Modifier.weight(1f)); Metric("LIVE PRICE","--",White,Modifier.weight(1f))
+        }
+        PanelCard { Text("ORDER TICKET",color=Gold,fontWeight=FontWeight.Bold); Text("Order entry will be enabled after a verified MT5 execution connection is added.",color=Muted,fontSize=11.sp) }
+    }
+}
+@Composable private fun AnalyzeScreen() {
+    Column(Modifier.fillMaxSize().padding(14.dp),verticalArrangement=Arrangement.spacedBy(11.dp)) {
+        Header("MARKET ANALYZER","SIGNAL STRENGTH · GREEN TO RED")
+        PanelCard { Text("LIVE SCANNER NOT CONNECTED",color=Gold,fontWeight=FontWeight.Bold); Text("The scanner interface is reserved for live MT5 candles and indicators. No placeholder BUY/SELL signals are shown.",color=Muted,fontSize=12.sp) }
+        listOf("Trend / EMA alignment","RSI momentum","MACD direction","ADX trend strength","Multi-timeframe confirmation").forEach { s -> PanelCard { Text(s,color=White,fontWeight=FontWeight.SemiBold); Text("Waiting for authenticated market feed",color=Muted,fontSize=10.sp) } }
+    }
+}
+@Composable private fun AutoScreen(enabled:Boolean,onEnabled:(Boolean)->Unit,demo:Boolean) {
+    Column(Modifier.fillMaxSize().padding(14.dp),verticalArrangement=Arrangement.spacedBy(11.dp)) {
+        Header("AUTOTRADER","AUTOMATIC EXECUTION CONTROL")
+        PanelCard {
+            Text("AUTOMATION STATUS",color=Gold,fontWeight=FontWeight.Bold)
+            Text(if(enabled)"ARMED" else "STOPPED",color=if(enabled)Green else Muted,fontSize=24.sp,fontWeight=FontWeight.Black)
+            Text("Automation is a visual control only until the MT5 execution bridge is implemented and verified.",color=Muted,fontSize=11.sp)
+            Button(onClick={onEnabled(!enabled)},enabled=false,modifier=Modifier.fillMaxWidth(),colors=ButtonDefaults.buttonColors(containerColor=Green)){Text(if(enabled)"STOP" else "START AUTOTRADER")}
+            Text(if(demo)"DEMO MODE SELECTED" else "REAL MODE SELECTED · NOT ENABLED",color=if(demo)Green else Red,fontWeight=FontWeight.Bold,fontSize=10.sp)
+        }
+        PanelCard { Text("RISK CONTROLS",color=Gold,fontWeight=FontWeight.Bold); Text("Position sizing, stop loss, take profit and exposure safeguards will be required before live execution.",color=Muted,fontSize=11.sp) }
+    }
+}
+@Composable private fun RaceScreen() {
+    Column(Modifier.fillMaxSize().padding(14.dp),verticalArrangement=Arrangement.spacedBy(11.dp)) {
+        Header("NEURAL RACE LAB","LIVE MARKET DRIVING SIMULATOR")
+        PanelCard { Text("AI DRIVER · LEARNING TRACK",color=Gold,fontWeight=FontWeight.Bold); Text("The PocketTrader-inspired race visualization and reinforcement-learning engine will be adapted to MT5 market candles. Learning is not active until the MT5 feed and trade outcomes are connected.",color=Muted,fontSize=12.sp) }
+        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) { Metric("BEND INTENSITY","--",Gold,Modifier.weight(1f)); Metric("MARKET FORCE","--",White,Modifier.weight(1f)) }
+        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) { Metric("UP / CALL Q","--",Green,Modifier.weight(1f)); Metric("DOWN / PUT Q","--",Red,Modifier.weight(1f)) }
+    }
+}
+@Composable private fun JournalScreen() {
+    Column(Modifier.fillMaxSize().padding(14.dp),verticalArrangement=Arrangement.spacedBy(11.dp)) {
+        Header("TRADE JOURNAL","EXECUTION HISTORY · PERFORMANCE")
+        PanelCard { Text("NO MT5 TRADES LOADED",color=Gold,fontWeight=FontWeight.Bold); Text("Completed and open positions will appear here once account history access is connected.",color=Muted,fontSize=12.sp) }
+    }
+}
+@Composable private fun AccountScreen(onOpen:()->Unit,demo:Boolean) {
+    Column(Modifier.fillMaxSize().padding(14.dp),verticalArrangement=Arrangement.spacedBy(11.dp)) {
+        Header("ACCOUNT","DERIV AUTHENTICATION & SETTINGS")
+        PanelCard { Text(if(demo)"DEMO SELECTED" else "REAL SELECTED",color=Gold,fontWeight=FontWeight.Bold); Text("Credentials are entered only on Deriv's official sign-in page.",color=Muted,fontSize=11.sp)
+            Button(onClick=onOpen,modifier=Modifier.fillMaxWidth(),colors=ButtonDefaults.buttonColors(containerColor=Green)){Text("SIGN IN TO DERIV")}
+        }
     }
 }
