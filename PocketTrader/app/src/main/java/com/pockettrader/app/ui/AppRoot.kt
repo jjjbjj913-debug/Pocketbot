@@ -429,12 +429,10 @@ fun AutoScreen(engine: TradingEngine, onMessage: (String) -> Unit) {
             NumField("Fixed stake per trade", risk.stake) { engine.updateRisk(risk.copy(stake = it.coerceAtLeast(0.0))) }
             NumField("Max trades per session", risk.maxTradesPerSession.toDouble()) { engine.updateRisk(risk.copy(maxTradesPerSession = it.toInt().coerceAtLeast(1))) }
             NumField("Maximum simultaneous open trades", risk.maxOpenTrades.toDouble()) { engine.updateRisk(risk.copy(maxOpenTrades = it.toInt().coerceAtLeast(1))) }
-            NumField("Daily stop-loss (0 = off)", risk.dailyStopLoss) { engine.updateRisk(risk.copy(dailyStopLoss = it.coerceAtLeast(0.0))) }
             NumField("Daily take-profit (0 = off)", risk.dailyTakeProfit) { engine.updateRisk(risk.copy(dailyTakeProfit = it.coerceAtLeast(0.0))) }
-            NumField("Max consecutive losses (0 = off)", risk.maxConsecutiveLosses.toDouble()) { engine.updateRisk(risk.copy(maxConsecutiveLosses = it.toInt().coerceAtLeast(0))) }
             NumField("Skip signals later than (seconds)", risk.maxSignalDelaySec.toDouble()) { engine.updateRisk(risk.copy(maxSignalDelaySec = it.toInt().coerceAtLeast(0))) }
         }
-        Text("RL exploration runs on DEMO only. It randomly samples eligible markets and directions, then increasingly favours contexts with better learned outcomes. Each profitable closed trade earns +1 point; losses update learning negatively but earn no point. One auto trade is allowed at a time. Existing risk limits still apply. STOP prevents new trades; open binary options cannot be closed early.", fontSize = 12.sp, color = Color.Gray)
+        Text("RL exploration runs on DEMO only. It randomly samples eligible markets and directions, then increasingly favours contexts with better learned outcomes. Each profitable closed trade earns +1 point; losses update learning negatively but earn no point. Daily loss and consecutive-loss stops are disabled. Session trade cap, open-trade cap and optional daily take-profit remain. STOP prevents new trades; open binary options cannot be closed early. Learning does not guarantee profit.", fontSize = 12.sp, color = Color.Gray)
     }
 }
 
