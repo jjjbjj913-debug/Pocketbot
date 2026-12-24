@@ -142,6 +142,7 @@ object Strategies {
         StrategyType.BREAKOUT -> breakout(cfg, ltf)
         StrategyType.LIQUIDITY_SWEEP -> liquiditySweep(cfg, ltf)
         StrategyType.EMA_RSI -> emaRsi(cfg, ltf)
+        StrategyType.SCALP_MOMENTUM -> scalpMomentum(ltf)
     }
 
     /** Scores five confirmations over the full 500 closed-candle sample. */
