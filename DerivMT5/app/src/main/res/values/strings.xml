@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mt5_accessibility_description">Looks for a single, user-approved Buy or Sell control on a visible Deriv MetaTrader 5 page in Chrome. It does not read passwords or manage order size.</string>
+</resources>
