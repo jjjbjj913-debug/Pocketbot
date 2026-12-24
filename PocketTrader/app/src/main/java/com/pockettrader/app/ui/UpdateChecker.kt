@@ -1,7 +1,10 @@
 package com.pockettrader.app.ui
+import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.Settings
+import android.widget.Toast
 import android.os.Build
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
@@ -60,8 +63,25 @@ fun UpdateChecker(engine: TradingEngine) {
             },
             confirmButton = {
                 TextButton(onClick = {
-                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(remote.downloadUrl)))
-                    apkUpdate = null
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
+                        context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")))
+                        Toast.makeText(context, "Allow PocketTrader to install updates, then tap DOWNLOAD UPDATE again.", Toast.LENGTH_LONG).show()
+                    } else {
+                        val request = DownloadManager.Request(Uri.parse(remote.downloadUrl))
+                            .setTitle("PocketTrader ${remote.versionName}")
+                            .setDescription("Downloading app update…")
+                            .setMimeType("application/vnd.android.package-archive")
+                            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                            .setAllowedOverMetered(true)
+                            .setAllowedOverRoaming(false)
+                            .setDestinationInExternalFilesDir(context, android.os.Environment.DIRECTORY_DOWNLOADS, "pockettrader-update.apk")
+                        val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                        val downloadId = manager.enqueue(request)
+                        context.getSharedPreferences("pockettrader_apk_update", Context.MODE_PRIVATE)
+                            .edit().putLong("pending_download_id", downloadId).apply()
+                        Toast.makeText(context, "Update downloading. Android will open the installer when it finishes.", Toast.LENGTH_LONG).show()
+                        apkUpdate = null
+                    }
                 }) { Text("DOWNLOAD UPDATE") }
             },
             dismissButton = { TextButton(onClick = { apkUpdate = null }) { Text("LATER") } }
