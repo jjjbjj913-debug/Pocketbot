@@ -447,7 +447,7 @@ fun AutoScreen(engine: TradingEngine, onMessage: (String) -> Unit) {
         Text("Status: $status")
         Text("RL PROFIT POINTS: $points", fontWeight = FontWeight.Bold, color = Green)
         Text(learningStatus, fontSize = 11.sp, color = Color.Gray)
-        Text("Session trades ${rs.sessionTrades} · UNLIMITED · Today P/L ${"%+.2f".format(rs.dailyPnl)} · Loss streak ${rs.consecutiveLosses} · Open ${rs.openTrades}", fontSize = 13.sp)
+        Text("Session trades ${rs.sessionTrades} · UNLIMITED · Today P/L ${"%+.2f".format(rs.dailyPnl)} · Loss streak ${rs.consecutiveLosses} · Open ${rs.openTrades} (UNLIMITED)", fontSize = 13.sp)
         Spacer(Modifier.height(8.dp))
         if (!auto) {
             Button(onClick = {
@@ -469,11 +469,10 @@ fun AutoScreen(engine: TradingEngine, onMessage: (String) -> Unit) {
         TactilePanel {
             Text("SMART RISK PROTECTION", fontWeight = FontWeight.ExtraBold, color = InkDark)
             NumField("Fixed stake per trade", risk.stake) { engine.updateRisk(risk.copy(stake = it.coerceAtLeast(0.0))) }
-            NumField("Maximum simultaneous open trades", risk.maxOpenTrades.toDouble()) { engine.updateRisk(risk.copy(maxOpenTrades = it.toInt().coerceAtLeast(1))) }
             NumField("Daily take-profit (0 = off)", risk.dailyTakeProfit) { engine.updateRisk(risk.copy(dailyTakeProfit = it.coerceAtLeast(0.0))) }
             NumField("Skip signals later than (seconds)", risk.maxSignalDelaySec.toDouble()) { engine.updateRisk(risk.copy(maxSignalDelaySec = it.toInt().coerceAtLeast(0))) }
         }
-        Text("RL exploration runs on DEMO only. It randomly samples eligible markets and directions, then increasingly favours contexts with better learned outcomes. Each profitable closed trade earns +1 point; losses update learning negatively but earn no point. Daily loss and consecutive-loss stops are disabled. Session trade cap, open-trade cap and optional daily take-profit remain. STOP prevents new trades; open binary options cannot be closed early. Learning does not guarantee profit.", fontSize = 12.sp, color = Color.Gray)
+        Text("RL exploration runs on DEMO only. It randomly samples eligible markets and directions, then increasingly favours contexts with better learned outcomes. Each profitable closed trade earns +1 point; losses update learning negatively but earn no point. Daily loss and consecutive-loss stops are disabled. There is no session trade cap or simultaneous open-trade cap; optional daily take-profit remains. STOP prevents new trades; open binary options cannot be closed early. Learning does not guarantee profit.", fontSize = 12.sp, color = Color.Gray)
     }
 }
 
