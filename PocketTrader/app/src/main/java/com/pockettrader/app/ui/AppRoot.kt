@@ -151,35 +151,37 @@ fun AppRoot(engine: TradingEngine) {
                         }
                     )
                 }
-                Box(Modifier.weight(1f)) {
-                    NavigationBarItem(
-                        selected = tab in moreTabs,
-                        onClick = { showMoreTabs = true },
-                        alwaysShowLabel = true,
-                        label = { Text("More", maxLines = 1, fontSize = 10.sp) },
-                        icon = { Icon(Icons.Default.MoreHoriz, contentDescription = "More tabs") }
-                    )
-                    DropdownMenu(
-                        expanded = showMoreTabs,
-                        onDismissRequest = { showMoreTabs = false },
-                        modifier = Modifier.background(Color(0xFF151A23))
-                    ) {
-                        moreTabs.forEach { t ->
-                            DropdownMenuItem(
-                                text = { Text(t.label, color = Color(0xFFE8EDF4)) },
-                                leadingIcon = {
-                                    Icon(when (t) {
-                                        Tab.HOME -> Icons.Default.Home
-                                        Tab.RACE -> Icons.Default.SmartToy
-                                        Tab.LOG -> Icons.Default.List
-                                        else -> Icons.Default.AccountCircle
-                                    }, contentDescription = null)
-                                },
-                                onClick = { tab = t; showMoreTabs = false }
-                            )
+                NavigationBarItem(
+                    selected = tab in moreTabs,
+                    onClick = { showMoreTabs = true },
+                    alwaysShowLabel = true,
+                    label = { Text("More", maxLines = 1, fontSize = 10.sp) },
+                    icon = {
+                        Box {
+                            Icon(Icons.Default.MoreHoriz, contentDescription = "More tabs")
+                            DropdownMenu(
+                                expanded = showMoreTabs,
+                                onDismissRequest = { showMoreTabs = false },
+                                modifier = Modifier.background(Color(0xFF151A23))
+                            ) {
+                                moreTabs.forEach { t ->
+                                    DropdownMenuItem(
+                                        text = { Text(t.label, color = Color(0xFFE8EDF4)) },
+                                        leadingIcon = {
+                                            Icon(when (t) {
+                                                Tab.HOME -> Icons.Default.Home
+                                                Tab.RACE -> Icons.Default.SmartToy
+                                                Tab.LOG -> Icons.Default.List
+                                                else -> Icons.Default.AccountCircle
+                                            }, contentDescription = null)
+                                        },
+                                        onClick = { tab = t; showMoreTabs = false }
+                                    )
+                                }
+                            }
                         }
                     }
-                }
+                )
             }
         },
     ) { pad ->
