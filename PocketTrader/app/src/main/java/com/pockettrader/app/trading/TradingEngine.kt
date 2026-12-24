@@ -350,6 +350,15 @@ class TradingEngine(context: Context) {
         if (_auto.value) randomExploreIfReady()
     }
 
+    data class RaceDecision(val callQ: Double, val putQ: Double, val callSamples: Int, val putSamples: Int, val direction: Direction, val strength: Int)
+    fun raceDecision(): RaceDecision {
+        val strength = _marketStrength.value?.score ?: 50
+        val call = learner.estimate(learner.stateKey("RANDOM_EXPLORATION", Direction.CALL.name, strength, true))
+        val put = learner.estimate(learner.stateKey("RANDOM_EXPLORATION", Direction.PUT.name, strength, true))
+        val direction = if (call.qValue >= put.qValue) Direction.CALL else Direction.PUT
+        return RaceDecision(call.qValue, put.qValue, call.samples, put.samples, direction, strength)
+    }
+
     // ---------------- signals & autotrader ----------------
 
     private fun onSignal(sig: Signal) {
