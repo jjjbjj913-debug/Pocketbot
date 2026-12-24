@@ -14,6 +14,7 @@ import com.pockettrader.app.protocol.SessionInfo
 import com.pockettrader.app.protocol.TradeOutcome
 import com.pockettrader.app.protocol.settle
 import com.pockettrader.app.signals.Signal
+import com.pockettrader.app.signals.MarketStrength
 import com.pockettrader.app.signals.SignalEngine
 import com.pockettrader.app.signals.Strategies
 import com.pockettrader.app.signals.StrategyConfig
@@ -82,6 +83,7 @@ class TradingEngine(context: Context) {
     private val _asset = MutableStateFlow(store.lastAsset); val selectedAsset: StateFlow<String> = _asset
     private val _price = MutableStateFlow<Double?>(null); val price: StateFlow<Double?> = _price
     private val _signals = MutableStateFlow<List<Signal>>(emptyList()); val signals: StateFlow<List<Signal>> = _signals
+    private val _marketStrength = MutableStateFlow<MarketStrength?>(null); val marketStrength: StateFlow<MarketStrength?> = _marketStrength
     private val _trades = MutableStateFlow<List<TradeRecord>>(emptyList()); val trades: StateFlow<List<TradeRecord>> = _trades
     private val _logs = MutableStateFlow<List<LogLine>>(emptyList()); val logs: StateFlow<List<LogLine>> = _logs
     private val _strategy = MutableStateFlow(store.loadStrategy()); val strategy: StateFlow<StrategyConfig> = _strategy
@@ -158,6 +160,7 @@ class TradingEngine(context: Context) {
         if (symbol == _asset.value) return
         _asset.value = symbol; store.lastAsset = symbol
         _price.value = null
+        _marketStrength.value = null
         signalEngine.reset()
         client.watch(symbol, _strategy.value.timeframeSec)
         requestHistory()
@@ -174,7 +177,7 @@ class TradingEngine(context: Context) {
     fun updateStrategy(c: StrategyConfig) {
         val old = _strategy.value
         _strategy.value = c; store.saveStrategy(c)
-        synchronized(lock) { signalEngine.reconfigure(c) }
+        synchronized(lock) { signalEngine.reconfigure(c); _marketStrength.value = Strategies.marketStrength(c, signalEngine.ltf.candles + listOfNotNull(signalEngine.ltf.forming), signalEngine.htf.candles + listOfNotNull(signalEngine.htf.forming)) }
         if (old.timeframeSec != c.timeframeSec || old.higherTimeframeSec != c.higherTimeframeSec) {
             client.watch(_asset.value, c.timeframeSec); requestHistory()
         }
@@ -205,7 +208,11 @@ class TradingEngine(context: Context) {
                 for (t in e.ticks) {
                     if (t.symbol != sym) continue
                     _price.value = t.price
-                    val sig = synchronized(lock) { signalEngine.onTick(sym, t.timeSec, t.price, now) }
+                    val sig = synchronized(lock) {
+                        val result = signalEngine.onTick(sym, t.timeSec, t.price, now)
+                        _marketStrength.value = Strategies.marketStrength(_strategy.value, signalEngine.ltf.candles + listOfNotNull(signalEngine.ltf.forming), signalEngine.htf.candles + listOfNotNull(signalEngine.htf.forming))
+                        result
+                    }
                     sig?.let { onSignal(it) }
                 }
                 _candleCount.value = signalEngine.ltf.candles.size to signalEngine.htf.candles.size
@@ -228,6 +235,7 @@ class TradingEngine(context: Context) {
                 else if (candles.isEmpty() && agg.candles.isEmpty() && snap.ticks.isNotEmpty()) agg.seed(emptyList(), snap.ticks)
             }
             _candleCount.value = signalEngine.ltf.candles.size to signalEngine.htf.candles.size
+            _marketStrength.value = Strategies.marketStrength(c, signalEngine.ltf.candles + listOfNotNull(signalEngine.ltf.forming), signalEngine.htf.candles + listOfNotNull(signalEngine.htf.forming))
             if (c.timeframeSec == snap.period || c.higherTimeframeSec == snap.period)
                 log("History ${snap.asset} ${snap.period}s: ${snap.candles.size} candles, ${snap.ticks.size} ticks")
         }
