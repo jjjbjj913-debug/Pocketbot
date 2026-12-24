@@ -37,3 +37,5 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
+
+// Compose UI dependencies are required by the standalone PocketTrader-style screens.
