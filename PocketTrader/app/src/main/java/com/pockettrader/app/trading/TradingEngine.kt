@@ -376,7 +376,7 @@ class TradingEngine(context: Context) {
         if (!_auto.value || _account.value != AccountType.DEMO || connState.value != ConnState.CONNECTED) return
         val cfg = _strategy.value
         val now = System.currentTimeMillis()
-        if (now - lastRandomTradeAtMs < maxOf(5_000L, cfg.expirySec * 1_000L)) return
+        if (now - lastRandomTradeAtMs < 5_000L) return
         if (_trades.value.any { it.source == TradeSource.AUTO && it.status in setOf(TradeStatus.PENDING, TradeStatus.OPEN) }) return
         val riskBlock = riskManager.blockReason(dayKey())
         if (riskBlock != null) {
@@ -513,11 +513,13 @@ class TradingEngine(context: Context) {
         if (connState.value != ConnState.CONNECTED) return "Not connected"
         val demo = client.isDemo
         if (demo != (_account.value == AccountType.DEMO)) return "Session/account mismatch, reconnect"
-        val id = client.openOrder(asset, amount, direction, expirySec) ?: return "Could not send order"
-        val rec = TradeRecord(id, null, asset, direction, amount, expirySec, demo, source, signalId, System.currentTimeMillis(), learningKey = learningKey)
+        // All manual and automatic Pocket Option orders use a fixed five-second expiry.
+        val actualExpirySec = 5
+        val id = client.openOrder(asset, amount, direction, actualExpirySec) ?: return "Could not send order"
+        val rec = TradeRecord(id, null, asset, direction, amount, actualExpirySec, demo, source, signalId, System.currentTimeMillis(), learningKey = learningKey)
         _trades.update { (listOf(rec) + it).take(500) }
         if (source == TradeSource.AUTO) { riskManager.onOpened(); _riskState.value = riskManager.state }
-        log("Order sent: ${direction.label} $asset ${"%.2f".format(amount)} ${expirySec}s ${if (demo) "DEMO" else "REAL"} [$source]")
+        log("Order sent: ${direction.label} $asset ${"%.2f".format(amount)} ${actualExpirySec}s ${if (demo) "DEMO" else "REAL"} [$source]")
         return null
     }
 
@@ -554,9 +556,25 @@ class TradingEngine(context: Context) {
     private fun onClosed(d: Deal) {
         val (outcome, net) = settle(d)
         val status = when (outcome) { TradeOutcome.WIN -> TradeStatus.WIN; TradeOutcome.LOSS -> TradeStatus.LOSS; TradeOutcome.DRAW -> TradeStatus.DRAW }
-        val r = updateTrade({ it.dealId == d.id && (it.status == TradeStatus.OPEN || it.status == TradeStatus.PENDING) }) {
-            it.copy(status = status, netProfit = net)
-        } ?: return
+        // Broker close events can omit requestId or use a different id from successopenOrder.
+        // Correlate in priority order, then safely fall back to market/stake/direction/time.
+        val unresolved = setOf(TradeStatus.OPEN, TradeStatus.PENDING)
+        val r = updateTrade({
+            val candidate = it.status in unresolved && it.isDemo == d.isDemo
+            candidate && (
+                (d.requestId != null && it.requestId == d.requestId) ||
+                it.dealId == d.id ||
+                (it.asset == d.asset && kotlin.math.abs(it.amount - d.amount) < 1e-6 &&
+                    (d.direction == null || it.direction == d.direction) &&
+                    (d.openTimestamp == null || kotlin.math.abs(it.placedAtMs / 1000L - d.openTimestamp) <= 120L))
+            )
+        }) {
+            it.copy(dealId = d.id, status = status, netProfit = net)
+        }
+        if (r == null) {
+            log("Unmatched broker close event ${d.id.take(8)} ${d.asset}; retained for review")
+            return
+        }
         log("Result ${r.asset}: $status ${"%+.2f".format(net)}")
         Notifier.result(app, r)
         client.refreshBalance()
