@@ -127,20 +127,58 @@ fun AppRoot(engine: TradingEngine) {
             }
         },
         bottomBar = {
-            NavigationBar(containerColor = Color(0xFF10151D), contentColor = Color(0xFFE8EDF4)) {
-                Tab.entries.forEach { t ->
-                    NavigationBarItem(selected = tab == t, onClick = { tab = t }, label = { Text(t.label) }, icon = {
-                        Icon(when (t) {
-                            Tab.DESK -> Icons.Default.Dashboard
-                            Tab.HOME -> Icons.Default.Home
-                            Tab.TRADE -> Icons.Default.ShowChart
-                            Tab.ANALYZE -> Icons.Default.QueryStats
-                            Tab.RACE -> Icons.Default.SmartToy
-                            Tab.AUTO -> Icons.Default.SmartToy
-                            Tab.LOG -> Icons.Default.List
-                            Tab.ACCOUNT -> Icons.Default.AccountCircle
-                        }, null)
-                    })
+            var showMoreTabs by remember { mutableStateOf(false) }
+            val moreTabs = listOf(Tab.HOME, Tab.RACE, Tab.LOG, Tab.ACCOUNT)
+            NavigationBar(
+                modifier = Modifier.navigationBarsPadding(),
+                containerColor = Color(0xFF10151D),
+                contentColor = Color(0xFFE8EDF4),
+                tonalElevation = 8.dp
+            ) {
+                listOf(Tab.DESK, Tab.TRADE, Tab.ANALYZE, Tab.AUTO).forEach { t ->
+                    NavigationBarItem(
+                        selected = tab == t,
+                        onClick = { tab = t; showMoreTabs = false },
+                        alwaysShowLabel = true,
+                        label = { Text(t.label, maxLines = 1, fontSize = 10.sp) },
+                        icon = {
+                            Icon(when (t) {
+                                Tab.DESK -> Icons.Default.Dashboard
+                                Tab.TRADE -> Icons.Default.ShowChart
+                                Tab.ANALYZE -> Icons.Default.QueryStats
+                                else -> Icons.Default.SmartToy
+                            }, contentDescription = t.label)
+                        }
+                    )
+                }
+                Box(Modifier.weight(1f)) {
+                    NavigationBarItem(
+                        selected = tab in moreTabs,
+                        onClick = { showMoreTabs = true },
+                        alwaysShowLabel = true,
+                        label = { Text("More", maxLines = 1, fontSize = 10.sp) },
+                        icon = { Icon(Icons.Default.MoreHoriz, contentDescription = "More tabs") }
+                    )
+                    DropdownMenu(
+                        expanded = showMoreTabs,
+                        onDismissRequest = { showMoreTabs = false },
+                        modifier = Modifier.background(Color(0xFF151A23))
+                    ) {
+                        moreTabs.forEach { t ->
+                            DropdownMenuItem(
+                                text = { Text(t.label, color = Color(0xFFE8EDF4)) },
+                                leadingIcon = {
+                                    Icon(when (t) {
+                                        Tab.HOME -> Icons.Default.Home
+                                        Tab.RACE -> Icons.Default.SmartToy
+                                        Tab.LOG -> Icons.Default.List
+                                        else -> Icons.Default.AccountCircle
+                                    }, contentDescription = null)
+                                },
+                                onClick = { tab = t; showMoreTabs = false }
+                            )
+                        }
+                    }
                 }
             }
         },
