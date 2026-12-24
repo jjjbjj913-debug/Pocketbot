@@ -54,6 +54,33 @@ object Notifier {
         try { NotificationManagerCompat.from(ctx).notify(1000 + (s.id % 1000).toInt(), n) } catch (_: SecurityException) {}
     }
 
+
+    fun opened(ctx: Context, t: TradeRecord) {
+        if (!canPost(ctx)) return
+        val n = NotificationCompat.Builder(ctx, CH_RESULTS)
+            .setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle("TRADE OPENED · ${t.asset}")
+            .setContentText("${t.direction.label} · ${"%.2f".format(t.amount)} · ${t.expirySec}s · ${if (t.isDemo) "DEMO" else "REAL"}")
+            .setStyle(NotificationCompat.BigTextStyle().bigText("Pocket Option confirmed your trade.\nMarket: ${t.asset}\nDirection: ${t.direction.label}\nStake: ${"%.2f".format(t.amount)}\nExpiry: ${t.expirySec}s\nAccount: ${if (t.isDemo) "DEMO" else "REAL"}"))
+            .setContentIntent(openAppIntent(ctx))
+            .setAutoCancel(true)
+            .build()
+        try { NotificationManagerCompat.from(ctx).notify(3000 + (t.placedAtMs % 1000).toInt(), n) } catch (_: SecurityException) {}
+    }
+
+    fun failed(ctx: Context, asset: String, error: String) {
+        if (!canPost(ctx)) return
+        val n = NotificationCompat.Builder(ctx, CH_RESULTS)
+            .setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle("TRADE REJECTED · $asset")
+            .setContentText(error.take(180))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(error))
+            .setContentIntent(openAppIntent(ctx))
+            .setAutoCancel(true)
+            .build()
+        try { NotificationManagerCompat.from(ctx).notify(4000 + (System.currentTimeMillis() % 1000).toInt(), n) } catch (_: SecurityException) {}
+    }
+
     fun result(ctx: Context, t: TradeRecord) {
         if (!canPost(ctx)) return
         val n = NotificationCompat.Builder(ctx, CH_RESULTS)
