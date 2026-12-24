@@ -351,7 +351,7 @@ fun StrategyEditor(engine: TradingEngine) {
             ExpiryPicker(cfg.timeframeSec, listOf(5, 15, 30, 60, 300, 900), "Candles") { engine.updateStrategy(cfg.copy(timeframeSec = it)) }
             ExpiryPicker(cfg.higherTimeframeSec, listOf(60, 300, 900, 1800, 3600, 14400), "Trend TF") { engine.updateStrategy(cfg.copy(higherTimeframeSec = it)) }
         }
-        ExpiryPicker(cfg.expirySec, label = "Trade expiry") { engine.updateStrategy(cfg.copy(expirySec = it)) }
+        Text("TRADE EXPIRY · FIXED 5 SECONDS", color = GreenBuy, fontWeight = FontWeight.Bold, fontSize = 12.sp)
         TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Hide parameters" else "More parameters") }
         if (expanded) {
             NumField("Trend EMA period (higher TF)", cfg.htfEmaPeriod.toDouble()) { engine.updateStrategy(cfg.copy(htfEmaPeriod = it.toInt().coerceAtLeast(2))) }
