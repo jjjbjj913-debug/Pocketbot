@@ -1,5 +1,8 @@
 package com.pockettrader.app.ui
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -19,11 +22,13 @@ private const val CHANNEL_URL = "https://raw.githubusercontent.com/jjjbjj913-deb
 private const val PREFS = "pockettrader_remote_updates"
 private const val APPLIED_VERSION = "applied_config_version"
 private data class RemoteUpdate(val version: Int, val title: String, val notes: List<String>, val config: StrategyConfig)
+private data class ApkUpdate(val versionCode: Long, val versionName: String, val downloadUrl: String)
 
 @Composable
 fun UpdateChecker(engine: TradingEngine) {
     val context = LocalContext.current
     var update by remember { mutableStateOf<RemoteUpdate?>(null) }
+    var apkUpdate by remember { mutableStateOf<ApkUpdate?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var appliedMessage by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
@@ -32,8 +37,35 @@ fun UpdateChecker(engine: TradingEngine) {
             val applied = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(APPLIED_VERSION, 0)
             if (latest != null && latest.version > applied) update = latest
         } catch (_: Exception) {
-            // Remote updates are optional; offline operation remains available.
+            // Remote configuration updates are optional.
         }
+        try {
+            val currentVersion = if (Build.VERSION.SDK_INT >= 28) {
+                context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageInfo(context.packageName, 0).versionCode.toLong()
+            }
+            apkUpdate = withContext(Dispatchers.IO) { fetchLatestApk(currentVersion) }
+        } catch (_: Exception) {
+            // APK update checks are optional; keep the installed app usable offline.
+        }
+    }
+    apkUpdate?.let { remote ->
+        AlertDialog(
+            onDismissRequest = { apkUpdate = null },
+            title = { Text("PocketTrader update available") },
+            text = {
+                Text("Version ${remote.versionName} is available. Download the new APK, open it, and confirm Install to update PocketTrader. Your app data should remain in place.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(remote.downloadUrl)))
+                    apkUpdate = null
+                }) { Text("DOWNLOAD UPDATE") }
+            },
+            dismissButton = { TextButton(onClick = { apkUpdate = null }) { Text("LATER") } }
+        )
     }
     update?.let { remote ->
         AlertDialog(
@@ -87,6 +119,38 @@ private fun fetchRemoteUpdate(): RemoteUpdate? {
         val notes = (0 until (notesJson?.length() ?: 0)).mapNotNull { i -> notesJson?.optString(i)?.takeIf { it.isNotBlank() } }
         return RemoteUpdate(version, root.optString("title", "PocketTrader update available"), notes, parseStrategy(strategy))
     } finally { connection.disconnect() }
+}
+
+
+private fun fetchLatestApk(currentVersionCode: Long): ApkUpdate? {
+    val connection = URL("https://api.github.com/repos/jjjbjj913-debug/Pocketbot/releases/latest")
+        .openConnection() as HttpURLConnection
+    try {
+        connection.requestMethod = "GET"
+        connection.connectTimeout = 8000
+        connection.readTimeout = 12000
+        connection.setRequestProperty("Accept", "application/vnd.github+json")
+        connection.setRequestProperty("User-Agent", "PocketTrader-Android")
+        if (connection.responseCode !in 200..299) return null
+        val root = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+        if (root.optBoolean("draft", true) || root.optBoolean("prerelease", true)) return null
+        val tag = root.optString("tag_name")
+        val versionCode = tag.substringAfterLast('.').toLongOrNull() ?: return null
+        if (versionCode <= currentVersionCode) return null
+        val assets = root.optJSONArray("assets") ?: return null
+        var apkUrl: String? = null
+        for (i in 0 until assets.length()) {
+            val asset = assets.optJSONObject(i) ?: continue
+            if (asset.optString("name") == "app-release.apk") {
+                apkUrl = asset.optString("browser_download_url").takeIf { it.startsWith("https://github.com/") }
+                break
+            }
+        }
+        val url = apkUrl ?: return null
+        return ApkUpdate(versionCode, root.optString("name", tag), url)
+    } finally {
+        connection.disconnect()
+    }
 }
 
 private fun parseStrategy(json: JSONObject): StrategyConfig {
