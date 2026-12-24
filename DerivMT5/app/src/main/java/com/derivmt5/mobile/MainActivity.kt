@@ -101,10 +101,10 @@ private fun DerivApp() {
         }
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding).background(Bg)) {
-            when(page) {
+            if (terminal) {\n                BackHandler { terminal = false }\n                Mt5WebTerminal(onClose={terminal=false})\n            } else when(page) {
                 Page.DESK -> DeskScreen(onTrade={page=Page.TRADE},onAuto={page=Page.AUTO},onAnalyze={page=Page.ANALYZE},connected=status.contains("CONNECTED"))
                 Page.HOME -> DeskScreen(onTrade={page=Page.TRADE},onAuto={page=Page.AUTO},onAnalyze={page=Page.ANALYZE},connected=status.contains("CONNECTED") )
-                Page.TRADE -> TradeScreen()
+                Page.TRADE -> TradeScreen(onOpenTerminal={terminal=true})
                 Page.ANALYZE -> AnalyzeScreen()
                 Page.AUTO -> AutoScreen(auto,{auto=it},demo)
                 Page.RACE -> RaceScreen()
@@ -113,11 +113,33 @@ private fun DerivApp() {
             }
         }
     }
-    if (terminal) {
-        AlertDialog(onDismissRequest={terminal=false},title={Text("Deriv MT5 terminal")},
-            text={Text("The terminal opens in a separate browser workspace. This initial interface does not yet read MT5 account data or execute trades automatically.")},
-            confirmButton={TextButton(onClick={terminal=false; status="TERMINAL OPEN IN BROWSER";}){Text("Continue")}},
-            dismissButton={TextButton(onClick={terminal=false}){Text("Cancel")}})
+}
+
+
+@Composable private fun Mt5WebTerminal(onClose:()->Unit) {
+    val context = LocalContext.current
+    val webView = remember {
+        WebView(context).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.loadsImagesAutomatically = true
+            settings.javaScriptCanOpenWindowsAutomatically = true
+            settings.setSupportMultipleWindows(false)
+            settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            webViewClient = WebViewClient()
+            webChromeClient = WebChromeClient()
+            loadUrl("https://mt5-demo-web.deriv.com/terminal/chart")
+        }
+    }
+    Column(Modifier.fillMaxSize().background(Bg)) {
+        Row(Modifier.fillMaxWidth().background(Panel2).padding(horizontal=12.dp, vertical=8.dp),
+            verticalAlignment=Alignment.CenterVertically) {
+            Text("DERIV MT5 DEMO",color=Gold,fontWeight=FontWeight.Black,modifier=Modifier.weight(1f))
+            TextButton(onClick={ if(webView.canGoBack()) webView.goBack() else onClose() }) { Text("BACK") }
+            TextButton(onClick={webView.reload()}) { Text("RELOAD") }
+            TextButton(onClick=onClose) { Text("CLOSE") }
+        }
+        AndroidView(factory={webView},modifier=Modifier.fillMaxSize(),update={})
     }
 }
 
@@ -172,13 +194,18 @@ private fun DerivApp() {
         Icon(Icons.Default.ChevronRight,null,tint=Gold)
     }
 }
-@Composable private fun TradeScreen() {
+@Composable private fun TradeScreen(onOpenTerminal:()->Unit) {
     val context = LocalContext.current
     var direction by remember { mutableStateOf("BUY") }
     var showApproval by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf("No order is pending.") }
     Column(Modifier.fillMaxSize().padding(14.dp),verticalArrangement=Arrangement.spacedBy(11.dp)) {
-        Header("TRADING TERMINAL","CHROME · USER-APPROVED ORDER ASSIST")
+        Header("TRADING TERMINAL","DERIV MT5 · IN-APP WEB TERMINAL")
+        PanelCard {
+            Text("OPEN DERIV MT5 INSIDE THIS APP",color=Gold,fontWeight=FontWeight.Bold)
+            Text("Sign in directly on Deriv's official demo MT5 web terminal. Your password stays in the Deriv page and is not collected by this app.",color=Muted,fontSize=12.sp)
+            Button(onClick=onOpenTerminal,modifier=Modifier.fillMaxWidth(),colors=ButtonDefaults.buttonColors(containerColor=Green)){Text("OPEN MT5 TERMINAL")}
+        }
         PanelCard {
             Text("CONNECT ACCESSIBILITY ASSIST",color=Gold,fontWeight=FontWeight.Bold)
             Text("Enable the service so the app can look for the approved Buy/Sell button in Chrome. Android will show a system permission screen; enable it only if you understand and accept this access.",color=Muted,fontSize=12.sp)
@@ -196,7 +223,7 @@ private fun DerivApp() {
         }
         PanelCard {
             Text("IMPORTANT LIMITS",color=Gold,fontWeight=FontWeight.Bold)
-            Text("This first bridge only attempts one exact, accessible Buy/Sell button in a visible Chrome MT5 page. It does not set symbol, volume, SL/TP, read your balance or verify the resulting fill. If the page or button cannot be identified unambiguously, it will not click. Keep MT5 visible and check every order yourself.",color=Muted,fontSize=11.sp)
+            Text("The MT5 terminal now runs inside this app. Order assistance remains experimental. It does not set symbol, volume, SL/TP, read your balance or verify the resulting fill. If the page or button cannot be identified unambiguously, it will not click. Keep MT5 visible and check every order yourself.",color=Muted,fontSize=11.sp)
         }
     }
     if (showApproval) {
@@ -212,9 +239,7 @@ private fun DerivApp() {
                         .putString("last_result","WAITING_FOR_CHROME_MT5").apply()
                     notice="Approved. Switch to the MT5 tab in Chrome; one matching button will be attempted."
                     showApproval=false
-                    val launch=context.packageManager.getLaunchIntentForPackage("com.android.chrome")
-                    if(launch!=null) context.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    else notice="Approved, but Chrome could not be opened. Open Chrome and your MT5 tab manually."
+                    notice="Approved once. Open the in-app MT5 terminal and verify the order screen before any interaction."
                 }){Text("APPROVE ONCE",color=Red)}
             },
             dismissButton={TextButton(onClick={showApproval=false}){Text("CANCEL")}}
@@ -258,7 +283,7 @@ private fun DerivApp() {
 @Composable private fun AccountScreen(onOpen:()->Unit,demo:Boolean) {
     Column(Modifier.fillMaxSize().padding(14.dp),verticalArrangement=Arrangement.spacedBy(11.dp)) {
         Header("ACCOUNT","DERIV AUTHENTICATION & SETTINGS")
-        PanelCard { Text(if(demo)"DEMO SELECTED" else "REAL SELECTED",color=Gold,fontWeight=FontWeight.Bold); Text("Credentials are entered only on Deriv's official sign-in page.",color=Muted,fontSize=11.sp)
+        PanelCard { Text(if(demo)"DEMO SELECTED" else "REAL SELECTED",color=Gold,fontWeight=FontWeight.Bold); Text("Credentials are entered only on Deriv's official sign-in page inside the app.",color=Muted,fontSize=11.sp)
             Button(onClick=onOpen,modifier=Modifier.fillMaxWidth(),colors=ButtonDefaults.buttonColors(containerColor=Green)){Text("SIGN IN TO DERIV")}
         }
     }
