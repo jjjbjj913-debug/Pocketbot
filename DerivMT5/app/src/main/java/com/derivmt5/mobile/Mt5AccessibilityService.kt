@@ -12,7 +12,9 @@ import android.view.accessibility.AccessibilityNodeInfo
  */
 class Mt5AccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event == null || event.packageName?.toString() != "com.android.chrome") return
+        if (event == null) return
+        val eventPackage = event.packageName?.toString()
+        if (eventPackage != "com.android.chrome" && eventPackage != packageName) return
         val prefs = getSharedPreferences("mt5_assist", MODE_PRIVATE)
         val direction = prefs.getString("pending_direction", null) ?: return
         val approvedAt = prefs.getLong("pending_since", 0L)
