@@ -6,6 +6,7 @@ import com.pockettrader.app.TradingService
 import com.pockettrader.app.data.SecureStore
 import com.pockettrader.app.protocol.Asset
 import com.pockettrader.app.protocol.ConnState
+import com.pockettrader.app.protocol.Candle
 import com.pockettrader.app.protocol.Deal
 import com.pockettrader.app.protocol.Direction
 import com.pockettrader.app.protocol.PocketClient
@@ -54,6 +55,8 @@ data class TradeRecord(
 
 data class LogLine(val timeMs: Long, val text: String)
 
+data class MarketScanRow(val asset: Asset, val strength: MarketStrength?, val price: Double?, val lastSignal: Signal?, val updatedAtMs: Long)
+
 data class BacktestResult(
     val candles: Int,
     val trades: Int,
@@ -69,6 +72,7 @@ data class BacktestResult(
  * signal generation, the autotrader with its risk limits, and the trade log.
  */
 class TradingEngine(context: Context) {
+    private data class MarketContext(val engine: SignalEngine, var price: Double? = null, var updatedAtMs: Long = 0L)
     private val app = context.applicationContext
     val store = SecureStore(app)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -94,6 +98,9 @@ class TradingEngine(context: Context) {
     private val _autoStatus = MutableStateFlow("Off"); val autoStatus: StateFlow<String> = _autoStatus
     private val _sessions = MutableStateFlow(sessionFlags()); val sessions: StateFlow<Pair<Boolean, Boolean>> = _sessions
     private val signalEngine = SignalEngine(_strategy.value)
+    private val scannerEngines = LinkedHashMap<String, MarketContext>()
+    private val _marketRows = MutableStateFlow<List<MarketScanRow>>(emptyList()); val marketRows: StateFlow<List<MarketScanRow>> = _marketRows
+    private val _chartCandles = MutableStateFlow<List<Candle>>(emptyList()); val chartCandles: StateFlow<List<Candle>> = _chartCandles
     private val _candleCount = MutableStateFlow(0 to 0); val candleCount: StateFlow<Pair<Int, Int>> = _candleCount
 
     init {
@@ -133,7 +140,8 @@ class TradingEngine(context: Context) {
         val demo = _account.value == AccountType.DEMO
         val s = store.loadSession(demo) ?: return "No ${if (demo) "demo" else "real"} session saved. Sign in on the Account tab first."
         if (s.isDemo != demo) return "Saved session type does not match the selected account"
-        signalEngine.reset(); _price.value = null; _balance.value = null
+        signalEngine.reset(); _price.value = null; _balance.value = null; _chartCandles.value = emptyList()
+        synchronized(lock) { scannerEngines.clear() }
         client.watch(_asset.value, _strategy.value.timeframeSec)
         client.connect(s)
         return null
@@ -161,9 +169,12 @@ class TradingEngine(context: Context) {
         _asset.value = symbol; store.lastAsset = symbol
         _price.value = null
         _marketStrength.value = null
+        _chartCandles.value = emptyList()
         signalEngine.reset()
+        synchronized(lock) { scannerEngines.clear() }
         client.watch(symbol, _strategy.value.timeframeSec)
         requestHistory()
+        if (_assets.value.isNotEmpty()) startMarketScanner(_assets.value)
     }
 
     private fun requestHistory() {
@@ -178,9 +189,10 @@ class TradingEngine(context: Context) {
         val old = _strategy.value
         _strategy.value = c; store.saveStrategy(c)
         synchronized(lock) { signalEngine.reconfigure(c); _marketStrength.value = Strategies.marketStrength(c, signalEngine.ltf.candles + listOfNotNull(signalEngine.ltf.forming), signalEngine.htf.candles + listOfNotNull(signalEngine.htf.forming)) }
-        if (old.timeframeSec != c.timeframeSec || old.higherTimeframeSec != c.higherTimeframeSec) {
+        if (old.timeframeSec != c.timeframeSec || old.higherTimeframeSec != c.higherTimeframeSec || old.type != c.type) {
             client.watch(_asset.value, c.timeframeSec); requestHistory()
-        }
+            if (_assets.value.isNotEmpty()) startMarketScanner(_assets.value)
+        } else refreshMarketRows()
     }
 
     fun updateRisk(r: RiskConfig) {
@@ -199,23 +211,37 @@ class TradingEngine(context: Context) {
             }
             is PocketEvent.Assets -> {
                 _assets.value = e.assets.sortedWith(compareByDescending<Asset> { it.isActive }.thenByDescending { it.payout }.thenBy { it.name })
-                if (connState.value == ConnState.CONNECTED && signalEngine.ltf.candles.isEmpty()) requestHistory()
+                if (connState.value == ConnState.CONNECTED) {
+                    if (signalEngine.ltf.candles.isEmpty()) requestHistory()
+                    startMarketScanner(_assets.value)
+                }
             }
             is PocketEvent.History -> onHistory(e)
             is PocketEvent.Ticks -> {
-                val sym = _asset.value
+                val selected = _asset.value
                 val now = System.currentTimeMillis()
                 for (t in e.ticks) {
-                    if (t.symbol != sym) continue
-                    _price.value = t.price
-                    val sig = synchronized(lock) {
-                        val result = signalEngine.onTick(sym, t.timeSec, t.price, now)
-                        _marketStrength.value = Strategies.marketStrength(_strategy.value, signalEngine.ltf.candles + listOfNotNull(signalEngine.ltf.forming), signalEngine.htf.candles + listOfNotNull(signalEngine.htf.forming))
-                        result
+                    if (t.symbol == selected) {
+                        _price.value = t.price
+                        val sig = synchronized(lock) {
+                            val result = signalEngine.onTick(selected, t.timeSec, t.price, now)
+                            _marketStrength.value = Strategies.marketStrength(_strategy.value, signalEngine.ltf.candles + listOfNotNull(signalEngine.ltf.forming), signalEngine.htf.candles + listOfNotNull(signalEngine.htf.forming))
+                            _chartCandles.value = (signalEngine.ltf.candles + listOfNotNull(signalEngine.ltf.forming)).takeLast(90)
+                            result
+                        }
+                        sig?.let { onSignal(it) }
+                    } else {
+                        val sig = synchronized(lock) {
+                            val context = scannerEngines[t.symbol] ?: return@synchronized null
+                            context.price = t.price
+                            context.updatedAtMs = now
+                            context.engine.onTick(t.symbol, t.timeSec, t.price, now)
+                        }
+                        sig?.let { onSignal(it) }
                     }
-                    sig?.let { onSignal(it) }
                 }
                 _candleCount.value = signalEngine.ltf.candles.size to signalEngine.htf.candles.size
+                refreshMarketRows()
             }
             is PocketEvent.Opened -> onOpened(e.deal)
             is PocketEvent.OpenFailed -> onOpenFailed(e.failure.error, e.failure.asset)
@@ -225,28 +251,85 @@ class TradingEngine(context: Context) {
 
     private fun onHistory(e: PocketEvent.History) {
         val snap = e.snapshot
-        if (snap.asset.isNotEmpty() && snap.asset != _asset.value) return
+        if (snap.asset.isEmpty()) return
+        val selected = snap.asset == _asset.value
         synchronized(lock) {
             val c = _strategy.value
-            listOf(signalEngine.ltf, signalEngine.htf).forEach { agg ->
+            val target = if (selected) signalEngine else scannerEngines[snap.asset]?.engine ?: return
+            listOf(target.ltf, target.htf).forEach { agg ->
                 val candles = snap.candles.takeIf { snap.period == agg.periodSec } ?: emptyList()
-                // Only seed when it adds data; live candles are never thrown away for less history.
                 if (candles.size > agg.candles.size) agg.seed(candles, snap.ticks.filter { it.first > (candles.lastOrNull()?.startSec ?: 0L).toDouble() })
                 else if (candles.isEmpty() && agg.candles.isEmpty() && snap.ticks.isNotEmpty()) agg.seed(emptyList(), snap.ticks)
             }
-            _candleCount.value = signalEngine.ltf.candles.size to signalEngine.htf.candles.size
-            _marketStrength.value = Strategies.marketStrength(c, signalEngine.ltf.candles + listOfNotNull(signalEngine.ltf.forming), signalEngine.htf.candles + listOfNotNull(signalEngine.htf.forming))
+            if (selected) {
+                _candleCount.value = signalEngine.ltf.candles.size to signalEngine.htf.candles.size
+                _marketStrength.value = Strategies.marketStrength(c, signalEngine.ltf.candles + listOfNotNull(signalEngine.ltf.forming), signalEngine.htf.candles + listOfNotNull(signalEngine.htf.forming))
+                _chartCandles.value = (signalEngine.ltf.candles + listOfNotNull(signalEngine.ltf.forming)).takeLast(90)
+            }
             if (c.timeframeSec == snap.period || c.higherTimeframeSec == snap.period)
-                log("History ${snap.asset} ${snap.period}s: ${snap.candles.size} candles, ${snap.ticks.size} ticks")
+                log("History " + snap.asset + " " + snap.period + "s: " + snap.candles.size + " candles, " + snap.ticks.size + " ticks")
         }
-        snap.ticks.lastOrNull()?.let { if (_price.value == null) _price.value = it.second }
+        if (selected) snap.ticks.lastOrNull()?.let { if (_price.value == null) _price.value = it.second }
+        else synchronized(lock) { scannerEngines[snap.asset]?.let { ctx -> snap.ticks.lastOrNull()?.let { ctx.price = it.second; ctx.updatedAtMs = System.currentTimeMillis() } } }
+        refreshMarketRows()
+    }
+
+    /** Subscribe to all active markets and load independent history for each symbol. */
+    private fun startMarketScanner(allAssets: List<Asset>) {
+        val active = allAssets.filter { it.isActive }
+        val selected = _asset.value
+        synchronized(lock) {
+            scannerEngines.clear()
+            active.filterNot { it.symbol == selected }.forEach { scannerEngines[it.symbol] = MarketContext(SignalEngine(_strategy.value)) }
+        }
+        client.subscribeMarkets(active.map { it.symbol })
+        refreshMarketRows()
+        scope.launch {
+            val cfg = _strategy.value
+            val warmup = if (cfg.type == com.pockettrader.app.signals.StrategyType.CANDLE_500_CONFLUENCE) 620 else 320
+            for (market in active.filterNot { it.symbol == selected }) {
+                if (connState.value != ConnState.CONNECTED) break
+                client.requestHistory(market.symbol, cfg.timeframeSec, warmup)
+                delay(220)
+                if (cfg.higherTimeframeSec != cfg.timeframeSec) {
+                    client.requestHistory(market.symbol, cfg.higherTimeframeSec, maxOf(cfg.htfEmaPeriod + 30, 240))
+                    delay(220)
+                }
+            }
+            log("Scanner subscribed to " + active.size + " active markets; loading candle history")
+        }
+    }
+
+    private fun refreshMarketRows() {
+        val cfg = _strategy.value
+        val rows = _assets.value.map { market ->
+            val strength = if (market.symbol == _asset.value) _marketStrength.value else synchronized(lock) {
+                scannerEngines[market.symbol]?.let { ctx ->
+                    Strategies.marketStrength(cfg, ctx.engine.ltf.candles + listOfNotNull(ctx.engine.ltf.forming),
+                        ctx.engine.htf.candles + listOfNotNull(ctx.engine.htf.forming))
+                }
+            }
+            val context = synchronized(lock) { scannerEngines[market.symbol] }
+            MarketScanRow(market, strength, if (market.symbol == _asset.value) _price.value else context?.price,
+                _signals.value.firstOrNull { it.asset == market.symbol }, context?.updatedAtMs ?: 0L)
+        }.sortedWith(compareByDescending<MarketScanRow> { it.strength?.score ?: -1 }.thenByDescending { it.asset.payout })
+        _marketRows.value = rows
     }
 
     private fun tickClock() {
         if (connState.value != ConnState.CONNECTED) return
         val sym = _asset.value
-        val sig = synchronized(lock) { signalEngine.onClock(sym, client.serverNowSec(), System.currentTimeMillis()) }
-        sig?.let { onSignal(it) }
+        val now = System.currentTimeMillis()
+        val due = synchronized(lock) {
+            buildList {
+                signalEngine.onClock(sym, client.serverNowSec(), now)?.let { add(it) }
+                scannerEngines.forEach { (market, context) ->
+                    context.engine.onClock(market, client.serverNowSec(), now)?.let { add(it) }
+                }
+            }
+        }
+        due.forEach { onSignal(it) }
+        refreshMarketRows()
         expireStaleTrades()
     }
 
@@ -255,6 +338,7 @@ class TradingEngine(context: Context) {
     private fun onSignal(sig: Signal) {
         _signals.update { (listOf(sig) + it).take(100) }
         Notifier.signal(app, sig)
+        refreshMarketRows()
         log("Signal ${sig.direction.label} ${sig.asset} (${sig.strategy.label}): ${sig.reason}")
         if (_auto.value) autoExecute(sig)
     }
