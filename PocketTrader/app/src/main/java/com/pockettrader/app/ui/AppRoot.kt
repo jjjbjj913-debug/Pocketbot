@@ -294,7 +294,7 @@ fun SignalsScreen(engine: TradingEngine) {
                         Text("${s.direction.label.uppercase()} · ${s.label}", color = strengthColor, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp)
                         Text("${s.score}/100", color = strengthColor, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp)
                     }
-                    LinearProgressIndicator(progress = { s.score / 100f }, modifier = Modifier.fillMaxWidth().height(9.dp), color = strengthColor, trackColor = SurfaceAlt)
+                    LinearProgressIndicator(progress = s.score / 100f, modifier = Modifier.fillMaxWidth().height(9.dp), color = strengthColor, trackColor = SurfaceAlt)
                     Text(s.reason, color = MutedText, fontSize = 12.sp)
                     Text("Green = strongest agreement · red = weakest agreement. Score is not a win probability.", color = MutedText, fontSize = 10.sp)
                 }
