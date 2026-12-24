@@ -1,5 +1,6 @@
 package com.pockettrader.app.ui
 
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,6 +19,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -212,6 +214,17 @@ private fun DeskMetric(label: String, value: String, modifier: Modifier = Modifi
 
 @Composable
 private fun MarketWheel(rows: List<MarketScanRow>) {
+    val radar = rememberInfiniteTransition(label = "radar-scan")
+    val sweep by radar.animateFloat(
+        initialValue = 0f, targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(5200, easing = LinearEasing)),
+        label = "radar-angle"
+    )
+    val pulse by radar.animateFloat(
+        initialValue = 0.84f, targetValue = 1.08f,
+        animationSpec = infiniteRepeatable(tween(1350, easing = FastOutSlowInEasing), repeatMode = RepeatMode.Reverse),
+        label = "radar-pulse"
+    )
     Canvas(Modifier.size(198.dp)) {
         val cx = size.width / 2f; val cy = size.height / 2f
         val radius = size.minDimension * 0.46f
@@ -228,6 +241,14 @@ private fun MarketWheel(rows: List<MarketScanRow>) {
                 Offset(cx + kotlin.math.cos(angle).toFloat() * outer, cy + kotlin.math.sin(angle).toFloat() * outer),
                 strokeWidth = if (i % 4 == 0) 2f else 1f)
         }
+        // Rotating radar sector and sweep line, matching the animated circular scanner in the reference.
+        rotate(sweep, pivot = Offset(cx, cy)) {
+            drawArc(DeskGreen.copy(alpha = 0.13f), -24f, 24f, true,
+                topLeft = Offset(cx - radius * 0.94f, cy - radius * 0.94f),
+                size = Size(radius * 1.88f, radius * 1.88f))
+            drawLine(DeskGreen.copy(alpha = 0.9f), Offset(cx, cy), Offset(cx, cy - radius * 0.94f), strokeWidth = 2.2f)
+            drawCircle(DeskGreen.copy(alpha = 0.20f), radius = 7f, center = Offset(cx, cy - radius * 0.84f))
+        }
         rows.filter { it.asset.isActive }.take(12).forEachIndexed { i, row ->
             val angle = Math.PI * 2.0 * i / 12.0 - Math.PI / 2.0
             val r = radius * 0.72f
@@ -236,7 +257,9 @@ private fun MarketWheel(rows: List<MarketScanRow>) {
                 radius = 3.5f + score / 35f,
                 center = Offset(cx + kotlin.math.cos(angle).toFloat() * r, cy + kotlin.math.sin(angle).toFloat() * r))
         }
-        drawCircle(DeskGold.copy(alpha = 0.9f), radius * 0.38f, style = Stroke(width = 2f))
+        drawCircle(DeskGold.copy(alpha = 0.18f), radius * 0.40f * pulse)
+        drawCircle(DeskGold.copy(alpha = 0.95f), radius * 0.38f, style = Stroke(width = 2f))
+        drawCircle(DeskGreen.copy(alpha = 0.7f), radius = 3f, center = Offset(cx, cy))
     }
 }
 
@@ -244,6 +267,7 @@ private fun MarketWheel(rows: List<MarketScanRow>) {
 private fun MarketRankRow(rank: Int, row: MarketScanRow, selected: Boolean, onClick: () -> Unit) {
     val score = row.strength?.score
     val color = score?.let { strengthTint(it) } ?: DeskMuted
+    val animatedScore by animateFloatAsState(targetValue = (score ?: 0) / 100f, animationSpec = tween(650), label = "rank-score")
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Text(rank.toString().padStart(2, '0'), color = DeskMuted, fontSize = 9.sp, modifier = Modifier.width(24.dp))
@@ -256,7 +280,7 @@ private fun MarketRankRow(rank: Int, row: MarketScanRow, selected: Boolean, onCl
         Text(score?.let { "$it/100" } ?: "—", color = color, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
         Spacer(Modifier.width(8.dp))
         Box(Modifier.width(54.dp).height(5.dp).background(Color(0xFF303743), MaterialTheme.shapes.small)) {
-            Box(Modifier.fillMaxWidth((score ?: 0) / 100f).fillMaxHeight().background(color, MaterialTheme.shapes.small))
+            Box(Modifier.fillMaxWidth(animatedScore.coerceIn(0f, 1f)).fillMaxHeight().background(color, MaterialTheme.shapes.small))
         }
     }
 }
