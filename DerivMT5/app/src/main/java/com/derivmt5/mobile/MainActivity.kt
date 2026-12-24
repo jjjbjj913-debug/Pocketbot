@@ -101,7 +101,10 @@ private fun DerivApp() {
         }
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding).background(Bg)) {
-            if (terminal) {\n                BackHandler { terminal = false }\n                Mt5WebTerminal(onClose={terminal=false})\n            } else when(page) {
+            if (terminal) {
+                BackHandler { terminal = false }
+                Mt5WebTerminal(onClose={terminal=false})
+            } else when(page) {
                 Page.DESK -> DeskScreen(onTrade={page=Page.TRADE},onAuto={page=Page.AUTO},onAnalyze={page=Page.ANALYZE},connected=status.contains("CONNECTED"))
                 Page.HOME -> DeskScreen(onTrade={page=Page.TRADE},onAuto={page=Page.AUTO},onAnalyze={page=Page.ANALYZE},connected=status.contains("CONNECTED") )
                 Page.TRADE -> TradeScreen(onOpenTerminal={terminal=true})
