@@ -135,7 +135,8 @@ fun AppRoot(engine: TradingEngine) {
                             Tab.HOME -> Icons.Default.Home
                             Tab.TRADE -> Icons.Default.ShowChart
                             Tab.ANALYZE -> Icons.Default.QueryStats
-                            Tab.RACE -> Icons.Default.Route\n                            Tab.AUTO -> Icons.Default.SmartToy
+                            Tab.RACE -> Icons.Default.SmartToy
+                            Tab.AUTO -> Icons.Default.SmartToy
                             Tab.LOG -> Icons.Default.List
                             Tab.ACCOUNT -> Icons.Default.AccountCircle
                         }, null)
@@ -156,7 +157,8 @@ fun AppRoot(engine: TradingEngine) {
                 )
                 Tab.TRADE -> TradeScreen(engine) { message = it }
                 Tab.ANALYZE -> AnalyzeScreen(engine) { tab = Tab.TRADE }
-                Tab.RACE -> RaceLabScreen(engine)\n                Tab.AUTO -> AutoScreen(engine) { message = it }
+                Tab.RACE -> RaceLabScreen(engine)
+                Tab.AUTO -> AutoScreen(engine) { message = it }
                 Tab.LOG -> JournalScreen(engine)
                 Tab.ACCOUNT -> AccountScreen(engine, onWebLogin = { showWebLogin = true }) { message = it }
             }
