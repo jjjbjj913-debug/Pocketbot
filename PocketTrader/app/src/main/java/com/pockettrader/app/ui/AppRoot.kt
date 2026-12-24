@@ -390,6 +390,8 @@ fun AutoScreen(engine: TradingEngine, onMessage: (String) -> Unit) {
     val account by engine.account.collectAsStateWithLifecycle()
     val conn by engine.connState.collectAsStateWithLifecycle()
     val cfg by engine.strategy.collectAsStateWithLifecycle()
+    val points by engine.learningPoints.collectAsStateWithLifecycle()
+    val learningStatus by engine.learningStatus.collectAsStateWithLifecycle()
     var confirmRealAuto by remember { mutableStateOf(false) }
     if (confirmRealAuto) {
         AlertDialog(onDismissRequest = { confirmRealAuto = false },
@@ -401,13 +403,15 @@ fun AutoScreen(engine: TradingEngine, onMessage: (String) -> Unit) {
     Column(Modifier.fillMaxSize().padding(12.dp).verticalScroll(rememberScrollState())) {
         Text("Autotrader executes signals from: ${cfg.type.label}", fontWeight = FontWeight.Bold)
         Text("Status: $status")
+        Text("RL PROFIT POINTS: $points", fontWeight = FontWeight.Bold, color = Green)
+        Text(learningStatus, fontSize = 11.sp, color = Color.Gray)
         Text("Session trades ${rs.sessionTrades}/${risk.maxTradesPerSession} · Today P/L ${"%+.2f".format(rs.dailyPnl)} · Loss streak ${rs.consecutiveLosses} · Open ${rs.openTrades}", fontSize = 13.sp)
         Spacer(Modifier.height(8.dp))
         if (!auto) {
             Button(onClick = {
                 when {
                     conn != ConnState.CONNECTED -> onMessage("Connect first (Trade tab).")
-                    account == AccountType.REAL -> confirmRealAuto = true
+                    account == AccountType.REAL -> onMessage("Switch to the DEMO account to use random reinforcement-learning exploration. Real random trading is disabled.")
                     else -> engine.setAuto(true)
                 }
             }, modifier = Modifier.fillMaxWidth().height(52.dp), colors = ButtonDefaults.buttonColors(containerColor = Green)) {
@@ -430,7 +434,7 @@ fun AutoScreen(engine: TradingEngine, onMessage: (String) -> Unit) {
             NumField("Max consecutive losses (0 = off)", risk.maxConsecutiveLosses.toDouble()) { engine.updateRisk(risk.copy(maxConsecutiveLosses = it.toInt().coerceAtLeast(0))) }
             NumField("Skip signals later than (seconds)", risk.maxSignalDelaySec.toDouble()) { engine.updateRisk(risk.copy(maxSignalDelaySec = it.toInt().coerceAtLeast(0))) }
         }
-        Text("The autotrader uses the selected asset and the configured maximum-open-trades limit, skips assets under the minimum payout, and stops itself when a risk limit is hit. Open binary options cannot be closed early; STOP only prevents new trades.", fontSize = 12.sp, color = Color.Gray)
+        Text("RL exploration runs on DEMO only. It randomly samples eligible markets and directions, then increasingly favours contexts with better learned outcomes. Each profitable closed trade earns +1 point; losses update learning negatively but earn no point. One auto trade is allowed at a time. Existing risk limits still apply. STOP prevents new trades; open binary options cannot be closed early.", fontSize = 12.sp, color = Color.Gray)
     }
 }
 
