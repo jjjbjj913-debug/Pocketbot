@@ -1,0 +1,34 @@
+name: Build standalone Deriv MT5 APK
+on:
+  push:
+    branches: [deriv-mt5-standalone]
+    paths:
+      - 'DerivMT5/**'
+      - '.github/workflows/deriv-mt5-apk.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platforms;android-34 build-tools;34.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Build standalone APK
+        working-directory: DerivMT5
+        run: gradle --no-daemon test assembleDebug -PAPP_VERSION_CODE="${{ github.run_number }}" -PAPP_VERSION_NAME="0.1.${{ github.run_number }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Deriv-MT5-AI-${{ github.run_number }}
+          path: DerivMT5/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 90
