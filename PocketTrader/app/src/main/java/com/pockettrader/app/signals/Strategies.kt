@@ -19,6 +19,7 @@ enum class StrategyType(val label: String, val description: String) {
     BREAKOUT("Volatility breakout + volume", "Close outside the prior Donchian range with tick-volume > 1.5x its 20-candle average."),
     LIQUIDITY_SWEEP("Liquidity sweep reversal", "Wick beyond the recent swing high/low, then close back inside = trade the reversal."),
     EMA_RSI("EMA cross + RSI (simple)", "Fast EMA crosses slow EMA, confirmed by RSI on the same side of 50."),
+    SCALP_MOMENTUM("Quick scalp (5s momentum)", "5-second candles: EMA 5/13 alignment, RSI 7 momentum and candle confirmation. Enters only on a closed candle; 15-second expiry preset. No strategy guarantees a win."),
 }
 
 enum class TrendTrigger { MACD, SUPERTREND }
@@ -263,6 +264,36 @@ object Strategies {
         return when {
             c.high > swingHigh && c.close < swingHigh -> Decision(Direction.PUT, StrategyType.LIQUIDITY_SWEEP, "Swept swing high then closed back inside")
             c.low < swingLow && c.close > swingLow -> Decision(Direction.CALL, StrategyType.LIQUIDITY_SWEEP, "Swept swing low then closed back inside")
+            else -> null
+        }
+    }
+
+    /**
+     * Short-horizon momentum scalp. Uses only closed candles so it does not chase
+     * an unfinished bar: EMA alignment + RSI momentum + same-direction candle body.
+     */
+    fun scalpMomentum(ltf: List<Candle>): Decision? {
+        if (ltf.size < 30) return null
+        val closes = ltf.map { it.close }
+        val fast = Indicators.ema(closes, 5)
+        val slow = Indicators.ema(closes, 13)
+        val rsi = Indicators.rsi(closes, 7)
+        val n = ltf.lastIndex
+        val c = ltf[n]
+        val atr = Indicators.atr(ltf.map { it.high }, ltf.map { it.low }, closes, 14)[n]
+        if (fast[n].isNaN() || slow[n].isNaN() || rsi[n].isNaN() || atr.isNaN() || atr <= 0.0) return null
+        val body = kotlin.math.abs(c.close - c.open)
+        // Ignore near-doji candles and unusually large exhaustion bars.
+        if (body < atr * 0.12 || body > atr * 1.8) return null
+        val bullish = fast[n] > slow[n] && c.close > fast[n] &&
+            c.close > c.open && rsi[n] in 52.0..68.0
+        val bearish = fast[n] < slow[n] && c.close < fast[n] &&
+            c.close < c.open && rsi[n] in 32.0..48.0
+        return when {
+            bullish -> Decision(Direction.CALL, StrategyType.SCALP_MOMENTUM,
+                "5s scalp: EMA5 above EMA13, RSI %.1f, bullish candle".format(rsi[n]))
+            bearish -> Decision(Direction.PUT, StrategyType.SCALP_MOMENTUM,
+                "5s scalp: EMA5 below EMA13, RSI %.1f, bearish candle".format(rsi[n]))
             else -> null
         }
     }
