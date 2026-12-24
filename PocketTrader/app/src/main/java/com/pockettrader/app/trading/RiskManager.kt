@@ -8,8 +8,8 @@ data class RiskConfig(
     /** Stop for the day once net P/L >= dailyTakeProfit. 0 = off. */
     val dailyTakeProfit: Double = 10.0,
     val maxConsecutiveLosses: Int = 3,
-    /** Only one autotrader trade open at a time. */
-    val maxOpenTrades: Int = 1,
+    /** Legacy setting retained for stored preferences; open-trade count is unlimited. */
+    val maxOpenTrades: Int = Int.MAX_VALUE,
     /** Skip a signal if it reaches the executor later than this after its entry time. */
     val maxSignalDelaySec: Int = 3,
 )
@@ -22,7 +22,7 @@ data class RiskState(
     val openTrades: Int = 0,
 )
 
-/** Risk bookkeeping. Loss-based stop limits and per-session trade caps are disabled. */
+/** Risk bookkeeping. Per-session and simultaneous open-trade caps are disabled. */
 class RiskManager(var config: RiskConfig) {
     var state = RiskState()
         private set
@@ -40,7 +40,6 @@ class RiskManager(var config: RiskConfig) {
         return when {
             c.stake <= 0 -> "Stake must be above 0"
             c.dailyTakeProfit > 0 && s.dailyPnl >= c.dailyTakeProfit -> "Daily take-profit hit (%.2f)".format(s.dailyPnl)
-            s.openTrades >= c.maxOpenTrades -> "A trade is still open"
             // Loss thresholds are intentionally disabled so the learner can continue
             // collecting negative and positive outcomes without an automatic loss stop.
             else -> null
