@@ -51,6 +51,7 @@ data class TradeRecord(
     val status: TradeStatus = TradeStatus.PENDING,
     val netProfit: Double? = null,
     val note: String? = null,
+    val learningKey: String? = null,
 )
 
 data class LogLine(val timeMs: Long, val text: String)
@@ -93,6 +94,8 @@ class TradingEngine(context: Context) {
     private val _strategy = MutableStateFlow(store.loadStrategy()); val strategy: StateFlow<StrategyConfig> = _strategy
     private val _risk = MutableStateFlow(store.loadRisk()); val risk: StateFlow<RiskConfig> = _risk
     private val riskManager = RiskManager(_risk.value)
+    private val learner = AdaptiveLearner(app)
+    private val _learningStatus = MutableStateFlow(learner.summary()); val learningStatus: StateFlow<String> = _learningStatus
     private val _riskState = MutableStateFlow(riskManager.state); val riskState: StateFlow<RiskState> = _riskState
     private val _auto = MutableStateFlow(false); val autoEnabled: StateFlow<Boolean> = _auto
     private val _autoStatus = MutableStateFlow("Off"); val autoStatus: StateFlow<String> = _autoStatus
@@ -416,10 +419,14 @@ class TradingEngine(context: Context) {
         // A Signal is already the selected strategy's confirmed entry decision.
         // Do not veto it using the separate display-only market-strength score:
         // that score can lag, be neutral, or disagree even when the strategy fires.
+        val strength = _marketRows.value.firstOrNull { it.asset.symbol == sig.asset }?.strength?.score ?: 50
+        val learningKey = learner.stateKey(sig.strategy.name, sig.direction.name, strength, _account.value == AccountType.DEMO)
+        val estimate = learner.estimate(learningKey)
         val block = when {
             connState.value != ConnState.CONNECTED -> "not connected"
             riskManager.isLate(sig.entryAtSec, client.serverNowSec()) -> "signal late (> ${_risk.value.maxSignalDelaySec}s)"
             payout != null && payout < cfg.minPayout -> "payout $payout% < ${cfg.minPayout}%"
+            learner.shouldBlock(learningKey) -> "RL learner: weak context (" + estimate.expectedWinRate + "% from " + estimate.samples + " outcomes)"
             else -> riskManager.blockReason(dayKey())
         }
         if (block != null) {
@@ -429,7 +436,7 @@ class TradingEngine(context: Context) {
             return
         }
         _autoStatus.value = "Sending ${sig.direction.label} ${sig.asset}"
-        val err = place(sig.asset, _risk.value.stake, sig.direction, sig.expirySec, TradeSource.AUTO, sig.id)
+        val err = place(sig.asset, _risk.value.stake, sig.direction, sig.expirySec, TradeSource.AUTO, sig.id, learningKey)
         if (err != null) {
             _autoStatus.value = "Order failed ${sig.asset}: $err"
             log("Autotrader order error: $err")
@@ -446,13 +453,13 @@ class TradingEngine(context: Context) {
     fun placeManual(direction: Direction, amount: Double, expirySec: Int): String? =
         place(_asset.value, amount, direction, expirySec, TradeSource.MANUAL, null)
 
-    private fun place(asset: String, amount: Double, direction: Direction, expirySec: Int, source: TradeSource, signalId: Long?): String? {
+    private fun place(asset: String, amount: Double, direction: Direction, expirySec: Int, source: TradeSource, signalId: Long?, learningKey: String? = null): String? {
         if (amount <= 0) return "Amount must be above 0"
         if (connState.value != ConnState.CONNECTED) return "Not connected"
         val demo = client.isDemo
         if (demo != (_account.value == AccountType.DEMO)) return "Session/account mismatch, reconnect"
         val id = client.openOrder(asset, amount, direction, expirySec) ?: return "Could not send order"
-        val rec = TradeRecord(id, null, asset, direction, amount, expirySec, demo, source, signalId, System.currentTimeMillis())
+        val rec = TradeRecord(id, null, asset, direction, amount, expirySec, demo, source, signalId, System.currentTimeMillis(), learningKey = learningKey)
         _trades.update { (listOf(rec) + it).take(500) }
         if (source == TradeSource.AUTO) { riskManager.onOpened(); _riskState.value = riskManager.state }
         log("Order sent: ${direction.label} $asset ${"%.2f".format(amount)} ${expirySec}s ${if (demo) "DEMO" else "REAL"} [$source]")
@@ -498,6 +505,7 @@ class TradingEngine(context: Context) {
         log("Result ${r.asset}: $status ${"%+.2f".format(net)}")
         Notifier.result(app, r)
         client.refreshBalance()
+        r.learningKey?.let { key -> learner.learn(key, outcome); _learningStatus.value = learner.summary() }
         if (r.source == TradeSource.AUTO) {
             riskManager.onClosed(net, dayKey()); _riskState.value = riskManager.state
             if (_auto.value) riskManager.blockReason(dayKey())?.takeIf { riskLimitHit(it) }?.let { setAuto(false, it) }
