@@ -22,7 +22,7 @@ data class RiskState(
     val openTrades: Int = 0,
 )
 
-/** Risk bookkeeping. Loss-based stop limits are disabled; operational caps remain. */
+/** Risk bookkeeping. Loss-based stop limits and per-session trade caps are disabled. */
 class RiskManager(var config: RiskConfig) {
     var state = RiskState()
         private set
@@ -39,7 +39,6 @@ class RiskManager(var config: RiskConfig) {
         val c = config; val s = state
         return when {
             c.stake <= 0 -> "Stake must be above 0"
-            s.sessionTrades >= c.maxTradesPerSession -> "Max trades per session reached (${c.maxTradesPerSession})"
             c.dailyTakeProfit > 0 && s.dailyPnl >= c.dailyTakeProfit -> "Daily take-profit hit (%.2f)".format(s.dailyPnl)
             s.openTrades >= c.maxOpenTrades -> "A trade is still open"
             // Loss thresholds are intentionally disabled so the learner can continue
