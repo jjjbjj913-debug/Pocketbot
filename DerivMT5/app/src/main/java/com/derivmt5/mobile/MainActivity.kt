@@ -1,6 +1,15 @@
 package com.derivmt5.mobile
 
 import android.os.Bundle
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+import org.json.JSONObject
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.ui.platform.LocalContext
@@ -40,6 +49,53 @@ private val White = Color(0xFFF1F4F8)
 private enum class Page(val label: String) {
     DESK("Desk"), TRADE("Trade"), ANALYZE("Analyze"), AUTO("Auto"),
     HOME("Home"), RACE("Race AI"), JOURNAL("Journal"), ACCOUNT("Account")
+}
+
+private data class Mt5Credentials(val login: String, val password: String, val server: String)
+
+private object Mt5CredentialStore {
+    private const val PREFS = "mt5_secure_credentials"
+    private const val VALUE = "encrypted_blob"
+    private const val KEY_ALIAS = "deriv_mt5_credentials_v1"
+
+    private fun key(): SecretKey {
+        val ks = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (ks.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        generator.init(KeyGenParameterSpec.Builder(KEY_ALIAS,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setRandomizedEncryptionRequired(true)
+            .build())
+        return generator.generateKey()
+    }
+
+    fun save(context: Context, credentials: Mt5Credentials) {
+        val plain = JSONObject().put("login", credentials.login)
+            .put("password", credentials.password).put("server", credentials.server).toString()
+            .toByteArray(Charsets.UTF_8)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key())
+        val encrypted = cipher.doFinal(plain)
+        val blob = Base64.encodeToString(cipher.iv, Base64.NO_WRAP) + ":" +
+            Base64.encodeToString(encrypted, Base64.NO_WRAP)
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(VALUE, blob).apply()
+    }
+
+    fun load(context: Context): Mt5Credentials? = try {
+        val blob = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(VALUE, null) ?: return null
+        val parts = blob.split(":")
+        if (parts.size != 2) return null
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, Base64.decode(parts[0], Base64.NO_WRAP)))
+        val json = JSONObject(String(cipher.doFinal(Base64.decode(parts[1], Base64.NO_WRAP)), Charsets.UTF_8))
+        Mt5Credentials(json.getString("login"), json.getString("password"), json.getString("server"))
+    } catch (_: Exception) { null }
+
+    fun clear(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(VALUE).apply()
+    }
 }
 
 class MainActivity : ComponentActivity() {
@@ -131,6 +187,45 @@ private fun DerivApp() {
             settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
             webViewClient = WebViewClient()
             webChromeClient = WebChromeClient()
+            webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView, url: String) {
+                    super.onPageFinished(view, url)
+                    val saved = Mt5CredentialStore.load(context) ?: return
+                    val login = org.json.JSONObject.quote(saved.login)
+                    val password = org.json.JSONObject.quote(saved.password)
+                    val server = org.json.JSONObject.quote(saved.server)
+                    val script = """
+                        (function() {
+                          const loginValue = $login, passwordValue = $password, serverValue = $server;
+                          const fields = Array.from(document.querySelectorAll('input,select'));
+                          const loginField = fields.find(e => /login|account|user/i.test((e.name||'')+' '+(e.id||'')+' '+(e.placeholder||''))) ||
+                                             fields.find(e => e.type === 'text' || e.type === 'number');
+                          const passField = fields.find(e => e.type === 'password' || /password/i.test((e.name||'')+' '+(e.id||'')+' '+(e.placeholder||'')));
+                          const serverField = fields.find(e => e.tagName === 'SELECT' && /server/i.test((e.name||'')+' '+(e.id||'')+' '+(e.getAttribute('aria-label')||'')));
+                          function setValue(el, value) {
+                            if (!el) return false;
+                            const setter = Object.getOwnPropertyDescriptor(el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype, 'value')?.set;
+                            if (setter) setter.call(el, value); else el.value = value;
+                            el.dispatchEvent(new Event('input', {bubbles:true}));
+                            el.dispatchEvent(new Event('change', {bubbles:true}));
+                            return true;
+                          }
+                          const loginOk = setValue(loginField, loginValue);
+                          const passOk = setValue(passField, passwordValue);
+                          if (serverField) {
+                            const option = Array.from(serverField.options).find(o => o.text.toLowerCase().includes(serverValue.toLowerCase()) || o.value.toLowerCase().includes(serverValue.toLowerCase()));
+                            if (option) { serverField.value = option.value; serverField.dispatchEvent(new Event('change',{bubbles:true})); }
+                          }
+                          if (loginOk && passOk) {
+                            const submit = Array.from(document.querySelectorAll('button,input[type=submit]'))
+                              .find(e => /login|connect|sign in/i.test((e.innerText||'')+' '+(e.value||'')+' '+(e.getAttribute('aria-label')||'')));
+                            if (submit && !submit.disabled) submit.click();
+                          }
+                        })();
+                    """.trimIndent()
+                    view.evaluateJavascript(script, null)
+                }
+            }
             loadUrl("https://mt5-demo-web.deriv.com/terminal/chart")
         }
     }
@@ -284,10 +379,32 @@ private fun DerivApp() {
     }
 }
 @Composable private fun AccountScreen(onOpen:()->Unit,demo:Boolean) {
+    val context = LocalContext.current
+    var login by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var server by remember { mutableStateOf("Deriv-Demo") }
+    var saved by remember { mutableStateOf(Mt5CredentialStore.load(context) != null) }
+    var message by remember { mutableStateOf(if (saved) "Encrypted MT5 credentials are saved on this phone." else "No MT5 credentials saved.") }
     Column(Modifier.fillMaxSize().padding(14.dp),verticalArrangement=Arrangement.spacedBy(11.dp)) {
-        Header("ACCOUNT","DERIV AUTHENTICATION & SETTINGS")
-        PanelCard { Text(if(demo)"DEMO SELECTED" else "REAL SELECTED",color=Gold,fontWeight=FontWeight.Bold); Text("Credentials are entered only on Deriv's official sign-in page inside the app.",color=Muted,fontSize=11.sp)
-            Button(onClick=onOpen,modifier=Modifier.fillMaxWidth(),colors=ButtonDefaults.buttonColors(containerColor=Green)){Text("SIGN IN TO DERIV")}
+        Header("ACCOUNT","MT5 LOGIN · SECURE ON-DEVICE STORAGE")
+        PanelCard {
+            Text(if(demo)"DEMO ACCOUNT SELECTED" else "REAL ACCOUNT SELECTED",color=Gold,fontWeight=FontWeight.Bold)
+            Text("Enter your MT5 account number, trading password and exact server name. Credentials are encrypted on this device with Android Keystore; they are not uploaded to GitHub or sent to our servers.",color=Muted,fontSize=11.sp)
+            OutlinedTextField(value=login,onValueChange={login=it},label={Text("MT5 account number")},singleLine=true,modifier=Modifier.fillMaxWidth())
+            OutlinedTextField(value=password,onValueChange={password=it},label={Text("MT5 trading password")},singleLine=true,visualTransformation=androidx.compose.ui.text.input.PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth())
+            OutlinedTextField(value=server,onValueChange={server=it},label={Text("MT5 server (exact name)")},singleLine=true,modifier=Modifier.fillMaxWidth())
+            Button(onClick={
+                if(login.isNotBlank() && password.isNotBlank() && server.isNotBlank()) {
+                    Mt5CredentialStore.save(context,Mt5Credentials(login.trim(),password,server.trim()))
+                    saved=true; message="Credentials encrypted and saved on this phone."
+                } else message="Enter all three MT5 fields before saving."
+            },modifier=Modifier.fillMaxWidth(),colors=ButtonDefaults.buttonColors(containerColor=Green)){Text("SAVE MT5 LOGIN SECURELY")}
+            if(saved) OutlinedButton(onClick={
+                Mt5CredentialStore.clear(context); saved=false; login=""; password=""; message="Saved MT5 credentials deleted."
+            },modifier=Modifier.fillMaxWidth()){Text("DELETE SAVED LOGIN")}
+            Text(message,color=Muted,fontSize=10.sp)
+            Button(onClick=onOpen,modifier=Modifier.fillMaxWidth(),colors=ButtonDefaults.buttonColors(containerColor=Gold,contentColor=Bg)){Text("OPEN MT5 · TRY AUTO LOGIN")}
+            Text("Auto-fill and sign-in are best-effort: Deriv can change its web form or require extra verification/2FA. Check that the account and server are correct before trading. Never save a live-account password on a shared phone.",color=Muted,fontSize=10.sp)
         }
     }
 }
