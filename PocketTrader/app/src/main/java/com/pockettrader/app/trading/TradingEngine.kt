@@ -413,24 +413,12 @@ class TradingEngine(context: Context) {
     private fun autoExecute(sig: Signal) {
         val cfg = _strategy.value
         val payout = _assets.value.firstOrNull { it.symbol == sig.asset }?.payout
-        // Recalculate strength from the exact market's latest candle snapshot. This avoids
-        // relying on a stale selected-market value when a signal comes from another scanner row.
-        val strength = synchronized(lock) {
-            val candles = if (sig.asset == _asset.value) signalEngine else scannerEngines[sig.asset]?.engine
-            candles?.let { engine ->
-                Strategies.marketStrength(
-                    cfg,
-                    engine.ltf.candles + listOfNotNull(engine.ltf.forming),
-                    engine.htf.candles + listOfNotNull(engine.htf.forming)
-                )
-            }
-        }
+        // A Signal is already the selected strategy's confirmed entry decision.
+        // Do not veto it using the separate display-only market-strength score:
+        // that score can lag, be neutral, or disagree even when the strategy fires.
         val block = when {
             connState.value != ConnState.CONNECTED -> "not connected"
             riskManager.isLate(sig.entryAtSec, client.serverNowSec()) -> "signal late (> ${_risk.value.maxSignalDelaySec}s)"
-            strength == null -> "strength unavailable (need more live candles)"
-            strength.direction != sig.direction -> "strength points ${strength.direction.label}, signal is ${sig.direction.label}"
-            strength.score < 65 -> "strength ${strength.score}/100 is below 65"
             payout != null && payout < cfg.minPayout -> "payout $payout% < ${cfg.minPayout}%"
             else -> riskManager.blockReason(dayKey())
         }
@@ -440,13 +428,13 @@ class TradingEngine(context: Context) {
             if (riskLimitHit(block)) setAuto(false, block)
             return
         }
-        _autoStatus.value = "Sending ${sig.direction.label} ${sig.asset} · strength ${strength!!.score}/100"
+        _autoStatus.value = "Sending ${sig.direction.label} ${sig.asset}"
         val err = place(sig.asset, _risk.value.stake, sig.direction, sig.expirySec, TradeSource.AUTO, sig.id)
         if (err != null) {
             _autoStatus.value = "Order failed ${sig.asset}: $err"
             log("Autotrader order error: $err")
         } else {
-            _autoStatus.value = "Order sent ${sig.direction.label} ${sig.asset} · ${strength.score}/100"
+            _autoStatus.value = "Order request sent ${sig.direction.label} ${sig.asset}; waiting for broker confirmation"
         }
     }
 
