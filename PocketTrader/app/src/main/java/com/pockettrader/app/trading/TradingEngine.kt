@@ -366,7 +366,7 @@ class TradingEngine(context: Context) {
         Notifier.signal(app, sig)
         refreshMarketRows()
         log("Signal ${sig.direction.label} ${sig.asset} (${sig.strategy.label}): ${sig.reason}")
-        if (_auto.value) autoExecute(sig)
+        if (_auto.value) log("Race AI received market signal context for ${sig.asset}; entry timing is controlled by the race learner")
     }
 
     fun setAuto(on: Boolean, reason: String? = null) {
@@ -401,49 +401,107 @@ class TradingEngine(context: Context) {
 
     // Demo-only contextual-bandit exploration. Randomly samples markets and initially
     // random directions, then favours the direction with the better learned Q value.
+    private data class RaceCandidate(
+        val asset: Asset,
+        val direction: Direction,
+        val strength: Int,
+        val bendBucket: Int,
+        val momentumBucket: Int,
+        val setupScore: Double,
+        val callKey: String,
+        val putKey: String,
+    )
+
+    /**
+     * Race AI is the AutoTrader's entry brain. It reads each active market's closed candles:
+     * momentum is the straight, a counter-move/wick is a bend, and the learner chooses
+     * which way to steer. Only completed broker outcomes update the Q values.
+     */
     private fun randomExploreIfReady() {
         if (!_auto.value || _account.value != AccountType.DEMO || connState.value != ConnState.CONNECTED) return
         val cfg = _strategy.value
         val now = System.currentTimeMillis()
         if (now - lastRandomTradeAtMs < 5_000L) return
         if (_trades.value.any { it.source == TradeSource.AUTO && it.status in setOf(TradeStatus.PENDING, TradeStatus.OPEN) }) return
+
         val riskBlock = riskManager.blockReason(dayKey())
         if (riskBlock != null) {
             _autoStatus.value = "Paused: $riskBlock"
             if (riskLimitHit(riskBlock)) setAuto(false, riskBlock)
             return
         }
-        val eligible = _assets.value.filter { it.isActive && it.payout >= cfg.minPayout }
-        if (eligible.isEmpty()) {
-            _autoStatus.value = "Waiting for eligible active markets"
+
+        val markets = _assets.value.filter { it.isActive && it.payout >= cfg.minPayout }
+        if (markets.isEmpty()) {
+            _autoStatus.value = "Race AI waiting for active markets"
             return
         }
-        val market = eligible[Random.nextInt(eligible.size)]
-        val strength = _marketRows.value.firstOrNull { it.asset.symbol == market.symbol }?.strength?.score ?: 50
-        val callKey = learner.stateKey("RANDOM_EXPLORATION", Direction.CALL.name, strength, true)
-        val putKey = learner.stateKey("RANDOM_EXPLORATION", Direction.PUT.name, strength, true)
-        val callQ = learner.estimate(callKey).qValue
-        val putQ = learner.estimate(putKey).qValue
-        val direction = if (Random.nextFloat() < 0.25f || callQ == putQ) {
+
+        val candidates = markets.mapNotNull { market ->
+            val candles = synchronized(lock) {
+                if (market.symbol == _asset.value) signalEngine.ltf.candles
+                else scannerEngines[market.symbol]?.engine?.ltf?.candles ?: emptyList()
+            }.takeLast(5)
+            if (candles.size < 4) return@mapNotNull null
+
+            val prior = candles.dropLast(1)
+            val last = candles.last()
+            val priorMove = prior.sumOf { it.close - it.open }
+            val priorRange = prior.sumOf { (it.high - it.low).coerceAtLeast(1e-9) } / prior.size
+            val lastRange = (last.high - last.low).coerceAtLeast(1e-9)
+            val lastBody = last.close - last.open
+            val upperWick = last.high - maxOf(last.open, last.close)
+            val lowerWick = minOf(last.open, last.close) - last.low
+            val trend = if (priorMove >= 0.0) 1 else -1
+            val counterBody = if (trend > 0) lastBody < 0 else lastBody > 0
+            val rejectionWick = if (trend > 0) lowerWick else upperWick
+            val bend = (rejectionWick / lastRange).coerceIn(0.0, 1.0)
+            val momentum = (priorMove / (priorRange * prior.size).coerceAtLeast(1e-9)).coerceIn(-2.0, 2.0)
+            val turning = counterBody && bend >= 0.30
+            val intended = when {
+                turning -> if (trend > 0) Direction.PUT else Direction.CALL
+                momentum > 0.08 -> Direction.CALL
+                momentum < -0.08 -> Direction.PUT
+                else -> return@mapNotNull null
+            }
+            val strength = ((kotlin.math.abs(momentum) * 35.0 + bend * 45.0).toInt()).coerceIn(0, 100)
+            val bendBucket = (bend * 10).toInt().coerceIn(0, 9)
+            val momentumBucket = (kotlin.math.abs(momentum) * 4).toInt().coerceIn(0, 7)
+            val state = "RACE_BEND_${bendBucket}_MOM_${momentumBucket}"
+            val callKey = learner.stateKey(state, Direction.CALL.name, strength, true)
+            val putKey = learner.stateKey(state, Direction.PUT.name, strength, true)
+            val rowStrength = _marketRows.value.firstOrNull { it.asset.symbol == market.symbol }?.strength?.score ?: 50
+            val setupScore = kotlin.math.abs(momentum) + bend * 1.5 + rowStrength / 200.0
+            RaceCandidate(market, intended, strength, bendBucket, momentumBucket, setupScore, callKey, putKey)
+        }
+
+        val candidate = candidates.maxByOrNull { it.setupScore }
+        if (candidate == null) {
+            _autoStatus.value = "Race AI scanning for a clear straight or bend"
+            return
+        }
+
+        val call = learner.estimate(candidate.callKey)
+        val put = learner.estimate(candidate.putKey)
+        // Explore early while data is sparse; increasingly follow the better learned steering
+        // choice as outcomes accumulate. The market structure remains the entry filter.
+        val totalSamples = call.samples + put.samples
+        val exploreChance = if (totalSamples < 10) 0.30f else 0.12f
+        val direction = if (Random.nextFloat() < exploreChance || call.qValue == put.qValue) {
             if (Random.nextBoolean()) Direction.CALL else Direction.PUT
-        } else if (callQ > putQ) Direction.CALL else Direction.PUT
-        val key = if (direction == Direction.CALL) callKey else putKey
-        if (learner.shouldBlock(key)) {
-            _autoStatus.value = "Weak context avoided; exploring again"
-            lastRandomTradeAtMs = now
-            return
-        }
+        } else if (call.qValue > put.qValue) Direction.CALL else Direction.PUT
+        val key = if (direction == Direction.CALL) candidate.callKey else candidate.putKey
+
         lastRandomTradeAtMs = now
-        _autoStatus.value = "Exploring ${market.symbol} ${direction.label}"
-        val error = place(market.symbol, _risk.value.stake, direction, cfg.expirySec, TradeSource.AUTO, null, key)
+        _autoStatus.value = "Race AI steering ${direction.label} · ${candidate.asset.symbol} · bend ${candidate.bendBucket}/9"
+        val error = place(candidate.asset.symbol, _risk.value.stake, direction, cfg.expirySec, TradeSource.AUTO, null, key)
         if (error != null) {
-            _autoStatus.value = "Exploration order failed: $error"
-            log("RL exploration order failed ${market.symbol}: $error")
+            _autoStatus.value = "Race AI order failed: $error"
+            log("Race AI order failed ${candidate.asset.symbol}: $error")
         } else {
-            log("RL exploration selected ${direction.label} ${market.symbol}; 25% random / 75% learned")
+            log("Race AI entered ${direction.label} ${candidate.asset.symbol}; bend ${candidate.bendBucket}/9, momentum ${candidate.momentumBucket}/7, Q CALL ${"%.2f".format(call.qValue)} / PUT ${"%.2f".format(put.qValue)}")
         }
     }
-
     /**
      * Candle-only directional backtest over the currently loaded selected-asset history.
      * Entry is the next candle open; expiry is approximated by the close after the configured
