@@ -72,12 +72,12 @@ private fun TactileTradeButton(
 private val Red = Color(0xFFE05252)
 private val hms = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
 
-enum class Tab(val label: String) { HOME("Home"), TRADE("Trade"), ANALYZE("Analyze"), AUTO("Auto"), LOG("Journal"), ACCOUNT("Account") }
+enum class Tab(val label: String) { DESK("Desk"), HOME("Home"), TRADE("Trade"), ANALYZE("Analyze"), AUTO("Auto"), LOG("Journal"), ACCOUNT("Account") }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppRoot(engine: TradingEngine) {
-    var tab by rememberSaveable { mutableStateOf(Tab.ACCOUNT.takeIf { !engine.sessions.value.first && !engine.sessions.value.second } ?: Tab.HOME) }
+    var tab by rememberSaveable { mutableStateOf(Tab.ACCOUNT.takeIf { !engine.sessions.value.first && !engine.sessions.value.second } ?: Tab.DESK) }
     var showWebLogin by remember { mutableStateOf(false) }
     var confirmReal by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -131,6 +131,7 @@ fun AppRoot(engine: TradingEngine) {
                 Tab.entries.forEach { t ->
                     NavigationBarItem(selected = tab == t, onClick = { tab = t }, label = { Text(t.label) }, icon = {
                         Icon(when (t) {
+                            Tab.DESK -> Icons.Default.Dashboard
                             Tab.HOME -> Icons.Default.Home
                             Tab.TRADE -> Icons.Default.ShowChart
                             Tab.ANALYZE -> Icons.Default.QueryStats
@@ -145,6 +146,7 @@ fun AppRoot(engine: TradingEngine) {
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize().background(BgCream)) {
             when (tab) {
+                Tab.DESK -> TradingDeskScreen(engine) { tab = Tab.TRADE }
                 Tab.HOME -> HomeDashboard(
                     engine,
                     onTrade = { tab = Tab.TRADE },
