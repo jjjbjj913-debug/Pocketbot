@@ -308,7 +308,7 @@ fun SignalsScreen(engine: TradingEngine) {
             }
         }
         Text("Strategy-based signals. Not guaranteed. Past results do not predict future results.", color = Color(0xFFFFB300), fontSize = 13.sp)
-        Text("${cfg.type.label} on $asset · ${expiryLabel(cfg.timeframeSec)} candles · HTF ${expiryLabel(cfg.higherTimeframeSec)} · expiry ${expiryLabel(cfg.expirySec)}", fontSize = 13.sp)
+        Text("${cfg.type.label} on $asset · ${expiryLabel(cfg.timeframeSec)} candles · HTF ${expiryLabel(cfg.higherTimeframeSec)} · trade expiry 5s", fontSize = 13.sp)
         Text("Candles loaded: ${counts.first} signal-TF, ${counts.second} higher-TF", fontSize = 12.sp, color = Color.Gray)
         Spacer(Modifier.height(8.dp))
         StrategyEditor(engine)
@@ -319,7 +319,7 @@ fun SignalsScreen(engine: TradingEngine) {
                 Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                     Column(Modifier.padding(10.dp)) {
                         Text("${s.direction.label.uppercase()} ${s.asset}", fontWeight = FontWeight.Bold, color = if (s.direction == Direction.CALL) Green else Red)
-                        Text("Enter ${hms.format(Date(s.entryAtSec * 1000))} · expiry ${expiryLabel(s.expirySec)} · emitted ${hms.format(Date(s.emittedAtMs))}", fontSize = 13.sp)
+                        Text("Enter ${hms.format(Date(s.entryAtSec * 1000))} · trade expiry 5s · emitted ${hms.format(Date(s.emittedAtMs))}", fontSize = 13.sp)
                         Text("${s.strategy.label}: ${s.reason}", fontSize = 12.sp, color = Color.Gray)
                     }
                 }
