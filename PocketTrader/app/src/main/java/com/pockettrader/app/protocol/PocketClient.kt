@@ -223,6 +223,15 @@ class PocketClient(private val scope: CoroutineScope, private val http: OkHttpCl
         w.send(PocketFrames.subscribe(asset))
     }
 
+    /** Subscribe to every active symbol without changing the selected chart. */
+    fun subscribeMarkets(assets: List<String>) {
+        if (_state.value != ConnState.CONNECTED) return
+        val selected = currentSymbol?.first
+        assets.asSequence().filter { it.isNotBlank() && it != selected }.distinct().forEach {
+            ws?.send(PocketFrames.subscribe(it))
+        }
+    }
+
     fun requestHistory(asset: String, periodSec: Int, candles: Int) {
         val w = ws ?: return
         if (_state.value != ConnState.CONNECTED) return
