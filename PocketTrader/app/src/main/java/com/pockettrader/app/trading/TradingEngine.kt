@@ -422,7 +422,6 @@ class TradingEngine(context: Context) {
         val cfg = _strategy.value
         val now = System.currentTimeMillis()
         if (now - lastRandomTradeAtMs < 5_000L) return
-        if (_trades.value.any { it.source == TradeSource.AUTO && it.status in setOf(TradeStatus.PENDING, TradeStatus.OPEN) }) return
 
         val riskBlock = riskManager.blockReason(dayKey())
         if (riskBlock != null) {
