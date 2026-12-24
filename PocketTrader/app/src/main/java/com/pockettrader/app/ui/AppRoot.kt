@@ -339,13 +339,17 @@ fun StrategyEditor(engine: TradingEngine) {
             OutlinedTextField(cfg.type.label, {}, readOnly = true, label = { Text("Strategy") },
                 modifier = Modifier.menuAnchor().fillMaxWidth(), trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) })
             ExposedDropdownMenu(open, { open = false }) {
-                StrategyType.entries.forEach { t -> DropdownMenuItem(text = { Text(t.label) }, onClick = { engine.updateStrategy(cfg.copy(type = t)); open = false }) }
+                StrategyType.entries.forEach { t -> DropdownMenuItem(text = { Text(t.label) }, onClick = {
+                    val next = if (t == StrategyType.SCALP_MOMENTUM) cfg.copy(type = t, timeframeSec = 5, higherTimeframeSec = 60, expirySec = 15)
+                        else cfg.copy(type = t)
+                    engine.updateStrategy(next); open = false
+                }) }
             }
         }
         Text(cfg.type.description, fontSize = 12.sp, color = Color.Gray)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            ExpiryPicker(cfg.timeframeSec, listOf(60, 300, 900), "Candles") { engine.updateStrategy(cfg.copy(timeframeSec = it)) }
-            ExpiryPicker(cfg.higherTimeframeSec, listOf(300, 900, 1800, 3600, 14400), "Trend TF") { engine.updateStrategy(cfg.copy(higherTimeframeSec = it)) }
+            ExpiryPicker(cfg.timeframeSec, listOf(5, 15, 30, 60, 300, 900), "Candles") { engine.updateStrategy(cfg.copy(timeframeSec = it)) }
+            ExpiryPicker(cfg.higherTimeframeSec, listOf(60, 300, 900, 1800, 3600, 14400), "Trend TF") { engine.updateStrategy(cfg.copy(higherTimeframeSec = it)) }
         }
         ExpiryPicker(cfg.expirySec, label = "Trade expiry") { engine.updateStrategy(cfg.copy(expirySec = it)) }
         TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Hide parameters" else "More parameters") }
