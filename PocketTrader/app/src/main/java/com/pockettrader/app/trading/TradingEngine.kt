@@ -80,6 +80,7 @@ class TradingEngine(context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val client = PocketClient(scope)
     private val lock = Any()
+    private val autoStateLock = Any()
 
     val connState: StateFlow<ConnState> = client.state
     private val _account = MutableStateFlow(AccountType.DEMO)   // always start on demo
@@ -360,11 +361,25 @@ class TradingEngine(context: Context) {
             log("Autotrader start blocked: random exploration is DEMO-only")
             return
         }
-        if (_auto.value == on) return
-        _auto.value = on
-        _autoStatus.value = if (on) "Random RL exploration · DEMO" else "Stopped" + (reason?.let { ": $it" } ?: "")
-        log("Autotrader ${if (on) "STARTED on ${_account.value}" else "STOPPED"}${reason?.let { " ($it)" } ?: ""}")
-        if (on) TradingService.start(app, _account.value) else TradingService.stop(app)
+        // Check the risk gates before changing state or starting the foreground service.
+        // Otherwise the next 250 ms clock tick immediately stops the trader again,
+        // which looks like the Start button is broken.
+        if (on) {
+            val block = riskManager.blockReason(dayKey())
+            if (block != null) {
+                _autoStatus.value = "Cannot start: $block"
+                log("Autotrader start blocked by risk protection: $block")
+                _riskState.value = riskManager.state
+                return
+            }
+        }
+        synchronized(autoStateLock) {
+            if (_auto.value == on) return
+            _auto.value = on
+            _autoStatus.value = if (on) "Running · DEMO" else "Stopped" + (reason?.let { ": $it" } ?: "")
+            log("Autotrader ${if (on) "STARTED on ${_account.value}" else "STOPPED"}${reason?.let { " ($it)" } ?: ""}")
+            if (on) TradingService.start(app, _account.value) else TradingService.stop(app)
+        }
     }
 
 
