@@ -1,0 +1,40 @@
+{
+  "configVersion": 1,
+  "title": "PocketTrader live update available",
+  "notes": [
+    "Remote strategy configuration is now supported.",
+    "Strategy settings can be changed without reinstalling the APK.",
+    "Your saved login sessions and learning points remain on this device."
+  ],
+  "strategy": {
+    "type": "CANDLE_500_CONFLUENCE",
+    "timeframeSec": 60,
+    "higherTimeframeSec": 900,
+    "expirySec": 5,
+    "htfEmaPeriod": 200,
+    "trendTrigger": "MACD",
+    "pullbackEma": 20,
+    "pullbackLookback": 10,
+    "macdFast": 12,
+    "macdSlow": 26,
+    "macdSignal": 9,
+    "supertrendPeriod": 10,
+    "supertrendMult": 3.0,
+    "bbPeriod": 20,
+    "bbK": 2.0,
+    "rsiPeriod": 14,
+    "rsiOversold": 30.0,
+    "rsiOverbought": 70.0,
+    "donchianPeriod": 20,
+    "volumeAvgPeriod": 20,
+    "volumeMult": 1.5,
+    "requireVolume": true,
+    "sweepLookback": 20,
+    "adxPeriod": 14,
+    "adxTrend": 25.0,
+    "adxRange": 20.0,
+    "emaFast": 9,
+    "emaSlow": 21,
+    "minPayout": 80
+  }
+}
