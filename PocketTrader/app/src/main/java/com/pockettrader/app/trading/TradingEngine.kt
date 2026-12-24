@@ -210,8 +210,8 @@ class TradingEngine(context: Context) {
     fun resetSession() {
         riskManager.resetSession()
         _riskState.value = riskManager.state
-        _autoStatus.value = "Session counters reset; daily P/L limits remain active"
-        log("Autotrader session counters reset; daily P/L limits remain active")
+        _autoStatus.value = "Session counters reset; loss stops are disabled"
+        log("Autotrader session counters reset; daily loss and consecutive-loss stops are disabled")
     }
 
     private fun onEvent(e: PocketEvent) {
