@@ -22,7 +22,7 @@ data class RiskState(
     val openTrades: Int = 0,
 )
 
-/** Pure risk bookkeeping. All limits apply to trades placed by the autotrader. */
+/** Risk bookkeeping. Loss-based stop limits are disabled; operational caps remain. */
 class RiskManager(var config: RiskConfig) {
     var state = RiskState()
         private set
@@ -40,12 +40,10 @@ class RiskManager(var config: RiskConfig) {
         return when {
             c.stake <= 0 -> "Stake must be above 0"
             s.sessionTrades >= c.maxTradesPerSession -> "Max trades per session reached (${c.maxTradesPerSession})"
-            c.dailyStopLoss > 0 && s.dailyPnl <= -c.dailyStopLoss -> "Daily stop-loss hit (%.2f)".format(s.dailyPnl)
             c.dailyTakeProfit > 0 && s.dailyPnl >= c.dailyTakeProfit -> "Daily take-profit hit (%.2f)".format(s.dailyPnl)
-            c.maxConsecutiveLosses > 0 && s.consecutiveLosses >= c.maxConsecutiveLosses -> "Max consecutive losses reached (${s.consecutiveLosses})"
             s.openTrades >= c.maxOpenTrades -> "A trade is still open"
-            // Worst case: an open trade loses. Do not let the next stake breach the stop-loss.
-            c.dailyStopLoss > 0 && s.dailyPnl - c.stake < -c.dailyStopLoss - 1e-9 -> "Next stake could exceed the daily stop-loss"
+            // Loss thresholds are intentionally disabled so the learner can continue
+            // collecting negative and positive outcomes without an automatic loss stop.
             else -> null
         }
     }
