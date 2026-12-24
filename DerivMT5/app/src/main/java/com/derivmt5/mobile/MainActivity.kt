@@ -1,6 +1,9 @@
 package com.derivmt5.mobile
 
 import android.os.Bundle
+import android.content.Intent
+import android.provider.Settings
+import androidx.compose.ui.platform.LocalContext
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
@@ -101,7 +104,7 @@ private fun DerivApp() {
             when(page) {
                 Page.DESK -> DeskScreen(onTrade={page=Page.TRADE},onAuto={page=Page.AUTO},onAnalyze={page=Page.ANALYZE},connected=status.contains("CONNECTED"))
                 Page.HOME -> DeskScreen(onTrade={page=Page.TRADE},onAuto={page=Page.AUTO},onAnalyze={page=Page.ANALYZE},connected=status.contains("CONNECTED") )
-                Page.TRADE -> TradeScreen(onOpen={terminal=true})
+                Page.TRADE -> TradeScreen()
                 Page.ANALYZE -> AnalyzeScreen()
                 Page.AUTO -> AutoScreen(auto,{auto=it},demo)
                 Page.RACE -> RaceScreen()
@@ -169,18 +172,53 @@ private fun DerivApp() {
         Icon(Icons.Default.ChevronRight,null,tint=Gold)
     }
 }
-@Composable private fun TradeScreen(onOpen:()->Unit) {
+@Composable private fun TradeScreen() {
+    val context = LocalContext.current
+    var direction by remember { mutableStateOf("BUY") }
+    var showApproval by remember { mutableStateOf(false) }
+    var notice by remember { mutableStateOf("No order is pending.") }
     Column(Modifier.fillMaxSize().padding(14.dp),verticalArrangement=Arrangement.spacedBy(11.dp)) {
-        Header("TRADING TERMINAL","MT5 ACCOUNT · SYMBOLS · ORDER MANAGEMENT")
+        Header("TRADING TERMINAL","CHROME · USER-APPROVED ORDER ASSIST")
         PanelCard {
-            Text("DERIV MT5 WEB TERMINAL",color=White,fontWeight=FontWeight.Bold)
-            Text("Sign in through Deriv's official terminal. This wrapper does not yet read charts, positions, or place orders.",color=Muted,fontSize=12.sp)
-            Button(onClick=onOpen,modifier=Modifier.fillMaxWidth(),colors=ButtonDefaults.buttonColors(containerColor=Green)){Text("OPEN DERIV TERMINAL")}
+            Text("CONNECT ACCESSIBILITY ASSIST",color=Gold,fontWeight=FontWeight.Bold)
+            Text("Enable the service so the app can look for the approved Buy/Sell button in Chrome. Android will show a system permission screen; enable it only if you understand and accept this access.",color=Muted,fontSize=12.sp)
+            Button(onClick={context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))},modifier=Modifier.fillMaxWidth(),colors=ButtonDefaults.buttonColors(containerColor=Green)){Text("OPEN ACCESSIBILITY SETTINGS")}
         }
-        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-            Metric("SYMBOL","--",Gold,Modifier.weight(1f)); Metric("LIVE PRICE","--",White,Modifier.weight(1f))
+        PanelCard {
+            Text("PREPARE YOUR MT5 ORDER",color=Gold,fontWeight=FontWeight.Bold)
+            Text("1. Open your logged-in Deriv MT5 tab in Chrome.\n2. Select the correct symbol and set volume, stop loss and take profit yourself.\n3. Return here and choose the direction.\n4. Approve only after checking the order details in MT5.",color=White,fontSize=12.sp)
+            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                Button(onClick={direction="BUY"},modifier=Modifier.weight(1f),colors=ButtonDefaults.buttonColors(containerColor=Green)){Text("BUY")}
+                Button(onClick={direction="SELL"},modifier=Modifier.weight(1f),colors=ButtonDefaults.buttonColors(containerColor=Red)){Text("SELL")}
+            }
+            Button(onClick={showApproval=true},modifier=Modifier.fillMaxWidth(),colors=ButtonDefaults.buttonColors(containerColor=Gold,contentColor=Bg)){Text("REVIEW & APPROVE $direction",fontWeight=FontWeight.Black)}
+            Text(notice,color=Muted,fontSize=10.sp)
         }
-        PanelCard { Text("ORDER TICKET",color=Gold,fontWeight=FontWeight.Bold); Text("Order entry will be enabled after a verified MT5 execution connection is added.",color=Muted,fontSize=11.sp) }
+        PanelCard {
+            Text("IMPORTANT LIMITS",color=Gold,fontWeight=FontWeight.Bold)
+            Text("This first bridge only attempts one exact, accessible Buy/Sell button in a visible Chrome MT5 page. It does not set symbol, volume, SL/TP, read your balance or verify the resulting fill. If the page or button cannot be identified unambiguously, it will not click. Keep MT5 visible and check every order yourself.",color=Muted,fontSize=11.sp)
+        }
+    }
+    if (showApproval) {
+        AlertDialog(
+            onDismissRequest={showApproval=false},
+            title={Text("Approve $direction order?")},
+            text={Text("Confirm that Chrome is on your logged-in Deriv MetaTrader 5 order screen and that you have checked the symbol, volume and risk settings. The assist will make one attempt to click the matching $direction button. This may place a real-money trade if your MT5 account is live.")},
+            confirmButton={
+                TextButton(onClick={
+                    context.getSharedPreferences("mt5_assist", android.content.Context.MODE_PRIVATE)
+                        .edit().putString("pending_direction",direction)
+                        .putLong("pending_since",System.currentTimeMillis())
+                        .putString("last_result","WAITING_FOR_CHROME_MT5").apply()
+                    notice="Approved. Switch to the MT5 tab in Chrome; one matching button will be attempted."
+                    showApproval=false
+                    val launch=context.packageManager.getLaunchIntentForPackage("com.android.chrome")
+                    if(launch!=null) context.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    else notice="Approved, but Chrome could not be opened. Open Chrome and your MT5 tab manually."
+                }){Text("APPROVE ONCE",color=Red)}
+            },
+            dismissButton={TextButton(onClick={showApproval=false}){Text("CANCEL")}}
+        )
     }
 }
 @Composable private fun AnalyzeScreen() {
