@@ -4,7 +4,6 @@ import android.app.Activity
 import android.os.Bundle
 import android.graphics.Color
 import android.view.Gravity
-import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebChromeClient
 import android.webkit.WebView
@@ -18,8 +17,6 @@ import android.widget.TextView
 class MainActivity : Activity() {
     private lateinit var web: WebView
     private lateinit var status: TextView
-    private lateinit var startButton: Button
-    private var agentRequested = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -53,16 +50,10 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        startButton = Button(this).apply {
-            text = "START AGENT"
+        controls.addView(Button(this).apply {
+            text = "AUTOMATION IN DEVELOPMENT"
             isEnabled = false
-            setOnClickListener {
-                agentRequested = !agentRequested
-                text = if (agentRequested) "STOP AGENT" else "START AGENT"
-                status.text = if (agentRequested) "Agent requested — automation is not active in this build." else "Agent stopped."
-            }
-        }
-        controls.addView(startButton, LinearParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }, LinearParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         controls.addView(Button(this).apply {
             text = "RELOAD"
             setOnClickListener { web.reload() }
@@ -109,6 +100,7 @@ class MainActivity : Activity() {
     private fun LinearParams(w: Int, h: Int, weight: Float = 0f) =
         LinearLayout.LayoutParams(w, h, weight)
 
+    @Deprecated("Deprecated in Android 13; retained for WebView back navigation compatibility")
     override fun onBackPressed() {
         if (::web.isInitialized && web.canGoBack()) web.goBack() else super.onBackPressed()
     }
