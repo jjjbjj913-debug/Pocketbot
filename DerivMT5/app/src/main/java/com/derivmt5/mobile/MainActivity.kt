@@ -83,15 +83,18 @@ private object Mt5CredentialStore {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(VALUE, blob).apply()
     }
 
-    fun load(context: Context): Mt5Credentials? = try {
-        val blob = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(VALUE, null) ?: return null
-        val parts = blob.split(":")
-        if (parts.size != 2) return null
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, Base64.decode(parts[0], Base64.NO_WRAP)))
-        val json = JSONObject(String(cipher.doFinal(Base64.decode(parts[1], Base64.NO_WRAP)), Charsets.UTF_8))
-        Mt5Credentials(json.getString("login"), json.getString("password"), json.getString("server"))
-    } catch (_: Exception) { null }
+    fun load(context: Context): Mt5Credentials? {
+        return try {
+            val blob = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(VALUE, null)
+                ?: return null
+            val parts = blob.split(":")
+            if (parts.size != 2) return null
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, Base64.decode(parts[0], Base64.NO_WRAP)))
+            val json = JSONObject(String(cipher.doFinal(Base64.decode(parts[1], Base64.NO_WRAP)), Charsets.UTF_8))
+            Mt5Credentials(json.getString("login"), json.getString("password"), json.getString("server"))
+        } catch (_: Exception) { null }
+    }
 
     fun clear(context: Context) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(VALUE).apply()
