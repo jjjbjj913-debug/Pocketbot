@@ -315,7 +315,7 @@ fun SignalsScreen(engine: TradingEngine) {
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
         if (signals.isEmpty()) Text("No signals yet. Signals are checked at every candle close of the selected asset.")
         LazyColumn {
-            items(signals, key = { it.id }) { s ->
+            items(signals, key = { "${it.asset}-${it.id}" }) { s ->
                 Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                     Column(Modifier.padding(10.dp)) {
                         Text("${s.direction.label.uppercase()} ${s.asset}", fontWeight = FontWeight.Bold, color = if (s.direction == Direction.CALL) Green else Red)
