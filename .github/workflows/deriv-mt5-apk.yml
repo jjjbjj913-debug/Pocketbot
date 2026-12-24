@@ -25,7 +25,7 @@ jobs:
           gradle-version: '8.7'
       - name: Build standalone APK
         working-directory: DerivMT5
-        run: gradle --no-daemon test assembleDebug -PAPP_VERSION_CODE="${{ github.run_number }}" -PAPP_VERSION_NAME="0.1.${{ github.run_number }}"
+        run: gradle --no-daemon test assembleDebug -Pandroid.useAndroidX=true -PAPP_VERSION_CODE="${{ github.run_number }}" -PAPP_VERSION_NAME="0.1.${{ github.run_number }}"
       - uses: actions/upload-artifact@v4
         with:
           name: Deriv-MT5-AI-${{ github.run_number }}
