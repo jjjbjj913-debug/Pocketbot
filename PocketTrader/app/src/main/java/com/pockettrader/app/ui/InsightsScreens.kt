@@ -379,33 +379,20 @@ fun AnalyzeScreen(engine: TradingEngine, onTrade: () -> Unit) {
 
 @Composable
 fun MarketScannerScreen(engine: TradingEngine, onTrade: () -> Unit) {
-    val assets by engine.assets.collectAsStateWithLifecycle()
-    val signals by engine.signals.collectAsStateWithLifecycle()
+    val rows by engine.marketRows.collectAsStateWithLifecycle()
     val selected by engine.selectedAsset.collectAsStateWithLifecycle()
-    val ordered = assets.sortedWith(compareByDescending<com.pockettrader.app.protocol.Asset> { it.isActive }.thenByDescending { it.payout }.thenBy { it.name })
+    val active = rows.filter { it.asset.isActive }
     Column(Modifier.fillMaxSize().background(Color(0xFF0B0E13)).padding(14.dp)) {
         InsightPanel("Market scanner") {
-            Text("Markets are ranked by availability and payout. Live strategy signals currently run on the selected chart market only.", color = PanelMuted, fontSize = 12.sp)
-            Text(ordered.size.toString() + " markets discovered · " + ordered.count { it.isActive } + " active", fontWeight = FontWeight.Bold)
+            Text("All active Pocket Option markets are subscribed and ranked by live technical strength. Select a row to open its chart.", color = PanelMuted, fontSize = 12.sp)
+            Text(active.size.toString() + " active markets · " + active.count { it.strength != null } + " with enough candle data",
+                fontWeight = FontWeight.Bold)
         }
         LazyColumn {
-            items(ordered, key = { it.symbol }) { asset ->
-                val signal = if (asset.symbol == selected) signals.firstOrNull { it.asset == asset.symbol } else null
-                Row(
-                    Modifier.fillMaxWidth().padding(vertical = 4.dp).background(PanelCream, MaterialTheme.shapes.medium)
-                        .border(1.dp, if (asset.symbol == selected) PanelGold else PanelBorder, MaterialTheme.shapes.medium)
-                        .clickable { engine.selectAsset(asset.symbol); onTrade() }.padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(asset.name, fontWeight = FontWeight.Bold, color = PanelInk)
-                        Text(asset.symbol + if (asset.isOtc) " · OTC" else "", color = PanelMuted, fontSize = 11.sp)
-                        Text(if (signal != null) signal.direction.label.uppercase() + " · " + signal.strategy.label else if (asset.symbol == selected) "Selected · waiting for setup" else "Select to load live candles", color = if (signal?.direction?.name == "CALL") PanelGreen else if (signal != null) PanelRed else PanelMuted, fontSize = 11.sp)
-                    }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(if (asset.isActive) asset.payout.toString() + "%" else "CLOSED", fontWeight = FontWeight.ExtraBold, color = if (asset.isActive) PanelGreen else PanelMuted)
-                        Text(if (asset.symbol == selected) "SELECTED" else "OPEN", fontSize = 10.sp, color = PanelMuted)
-                    }
+            items(active, key = { it.asset.symbol }) { row ->
+                MarketRankRow(active.indexOf(row) + 1, row, selected = row.asset.symbol == selected) {
+                    engine.selectAsset(row.asset.symbol)
+                    onTrade()
                 }
             }
         }
