@@ -50,7 +50,88 @@ data class StrategyConfig(
 
 data class Decision(val direction: Direction, val strategy: StrategyType, val reason: String)
 
+data class MarketStrength(
+    val direction: Direction,
+    val score: Int,
+    val label: String,
+    val reason: String,
+)
+
 object Strategies {
+
+    /**
+     * Continuous directional strength for the selected market. This is agreement between
+     * independent technical factors, not a forecast probability or a trade guarantee.
+     */
+    fun marketStrength(cfg: StrategyConfig, ltf: List<Candle>, htf: List<Candle>): MarketStrength? {
+        if (ltf.size < 55) return null
+        val closes = ltf.map { it.close }
+        val highs = ltf.map { it.high }
+        val lows = ltf.map { it.low }
+        val n = ltf.lastIndex
+        val bull = ArrayList<Pair<Int, String>>()
+        val bear = ArrayList<Pair<Int, String>>()
+
+        fun add(up: Boolean, down: Boolean, weight: Int, name: String) {
+            if (up) bull += weight to name
+            if (down) bear += weight to name
+        }
+
+        val e20 = Indicators.ema(closes, 20)
+        val e50 = Indicators.ema(closes, 50)
+        if (!e20[n].isNaN() && !e50[n].isNaN()) {
+            add(closes[n] > e20[n] && e20[n] > e50[n],
+                closes[n] < e20[n] && e20[n] < e50[n], 20, "EMA trend")
+        }
+
+        val rsi = Indicators.rsi(closes, 14)[n]
+        if (!rsi.isNaN()) add(rsi >= 55.0, rsi <= 45.0, 15, "RSI %.1f".format(rsi))
+
+        val macd = Indicators.macd(closes)
+        val mh = macd.histogram
+        if (n > 0 && !mh[n].isNaN() && !mh[n - 1].isNaN())
+            add(mh[n] > 0 && mh[n] > mh[n - 1], mh[n] < 0 && mh[n] < mh[n - 1], 15, "MACD")
+
+        val adx = Indicators.adx(highs, lows, closes, cfg.adxPeriod)
+        if (!adx.adx[n].isNaN() && adx.adx[n] >= 15.0)
+            add(adx.plusDi[n] > adx.minusDi[n], adx.minusDi[n] > adx.plusDi[n], 15, "ADX direction")
+
+        val momentumBars = 5
+        if (n >= momentumBars) {
+            val move = closes[n] - closes[n - momentumBars]
+            val threshold = (Indicators.atr(highs, lows, closes, 14)[n].takeIf { !it.isNaN() } ?: 0.0) * 0.08
+            add(move > threshold, move < -threshold, 15, "5-candle momentum")
+        }
+
+        if (htf.size >= cfg.htfEmaPeriod) {
+            val htfClose = htf.map { it.close }
+            val htfEma = Indicators.ema(htfClose, cfg.htfEmaPeriod).last()
+            if (!htfEma.isNaN()) add(htfClose.last() > htfEma, htfClose.last() < htfEma, 20, "Higher-timeframe trend")
+        }
+
+        val totalWeight = bull.sumOf { it.first } + bear.sumOf { it.first } +
+            (if (ltf.size >= 55) 0 else 0)
+        val availableWeight = (if (e20[n].isNaN() || e50[n].isNaN()) 0 else 20) +
+            (if (rsi.isNaN()) 0 else 15) +
+            (if (n == 0 || mh[n].isNaN() || mh[n - 1].isNaN()) 0 else 15) +
+            (if (adx.adx[n].isNaN() || adx.adx[n] < 15.0) 0 else 15) +
+            (if (n < momentumBars) 0 else 15) +
+            (if (htf.size >= cfg.htfEmaPeriod) 20 else 0)
+        if (availableWeight == 0 || totalWeight == 0) return null
+        val up = bull.sumOf { it.first }
+        val down = bear.sumOf { it.first }
+        if (up == down) return MarketStrength(Direction.CALL, 0, "NEUTRAL", "Bullish and bearish factors are balanced")
+        val direction = if (up > down) Direction.CALL else Direction.PUT
+        val score = (maxOf(up, down) * 100.0 / availableWeight).toInt().coerceIn(0, 100)
+        val label = when {
+            score >= 80 -> "VERY STRONG"
+            score >= 65 -> "STRONG"
+            score >= 45 -> "MODERATE"
+            else -> "WEAK"
+        }
+        val reasons = (if (direction == Direction.CALL) bull else bear).map { it.second }
+        return MarketStrength(direction, score, label, reasons.joinToString(" · "))
+    }
 
     fun evaluate(cfg: StrategyConfig, ltf: List<Candle>, htf: List<Candle>): Decision? = when (cfg.type) {
         StrategyType.CANDLE_500_CONFLUENCE -> candle500Confluence(ltf)
