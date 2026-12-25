@@ -1,4 +1,4 @@
-// Race AI port for the floating Deriv MT5 terminal.
+// Random-learning port for the floating Deriv MT5 terminal.
 // Uses closed 1-minute candles, candle-bend/momentum scoring and persistent Q-learning.
 (function () {
   if (window.__fb) return;
@@ -81,9 +81,7 @@
     var bend = Math.max(0,Math.min(1,(trend > 0 ? lower : upper)/range));
     var momentum = Math.max(-2,Math.min(2,move/Math.max(avg*4,1e-9)));
     var turning = counter && bend >= 0.30;
-    var intended = turning ? (trend > 0 ? "SELL" : "BUY") :
-      momentum > 0.08 ? "BUY" : momentum < -0.08 ? "SELL" : null;
-    if (!intended) return null;
+    // Every completed candle creates a learning state, even without a directional signal.
     return {
       bend:Math.min(9,Math.floor(bend*10)),
       mom:Math.min(7,Math.floor(Math.abs(momentum)*4)),
@@ -108,8 +106,12 @@
     var state="RACE_BEND_"+c.bend+"_MOM_"+c.mom;
     var bk=key(state,"BUY",c.strength), sk=key(state,"SELL",c.strength);
     var b=estimate(bk), s=estimate(sk), n=b.n+s.n;
-    var explore=n<10?0.30:0.12;
-    var dir=(Math.random()<explore||b.q===s.q)?(Math.random()<0.5?"BUY":"SELL"):(b.q>s.q?"BUY":"SELL");
+    // Random exploration first; after experience, retain exploration while preferring
+    // the direction with the better learned reward for this candle context.
+    var explore=(b.n<10 || s.n<10) ? 1.0 : 0.25;
+    var dir=(Math.random()<explore||b.q===s.q)
+      ? (Math.random()<0.5?"BUY":"SELL")
+      : (b.q>s.q?"BUY":"SELL");
     return {dir:dir,key:dir==="BUY"?bk:sk,b:b,s:s,bend:c.bend,mom:c.mom};
   }
   function stopLoss(p,dir) {
@@ -147,7 +149,7 @@
       say("Race AI needs Teach: Volume, Stop Loss, open Position row and floating Profit field."); return;
     }
     var c=candidate();
-    if(!c) { say("Race AI scanning for a clear candle straight/bend setup"); return; }
+    if(!c) { say("Random-learning mode scanning for next closed candle"); return; }
     var d=choose(c), sl=stopLoss(p,d.dir);
     if(!sl) return;
     if(!setVal(find("volume"),CFG.lot)) { say("Cannot set 0.01 lot. Check Volume selector."); return; }
@@ -203,7 +205,7 @@
       if(!/demo/i.test(demoServer)){say("Race AI locked. Connect to Deriv-Demo first.");return;}
       if(!find("price")||!find("buy")||!find("sell")||!find("close")){say("Teach Price, Buy, Sell and Close first.");return;}
       timer=setInterval(tick,CFG.pollMs);
-      say("Race AI started · DEMO only · 1-minute candles · one open position · 0.01 lot");
+      say("Random learning mode started · DEMO only · 1-minute candles · one open position · 0.01 lot");
     },
     stop:function(){if(timer){clearInterval(timer);timer=null;}say("Race AI stopped. Existing position left unchanged.");}
   };
