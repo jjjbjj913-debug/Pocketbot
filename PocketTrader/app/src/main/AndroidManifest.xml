@@ -32,6 +32,9 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity
+            android:name=".floatbot.FloatBotSetupActivity"
+            android:exported="false" />
         <receiver
             android:name=".ui.ApkDownloadReceiver"
             android:exported="false">
@@ -43,5 +46,13 @@
             android:name=".TradingService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+        <service
+            android:name=".floatbot.OverlayService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Display the user's requested floating MT5 terminal window" />
+        </service>
     </application>
 </manifest>
