@@ -269,8 +269,9 @@ class OverlayService : Service() {
         js(if (botRunning) "window.__fb && window.__fb.start()" else "window.__fb && window.__fb.stop()")
     }
 
-    // MT5 may paint its live quote into the chart canvas rather than DOM text.
-    // Capture the WebView, isolate the thick red badge on the right edge, and OCR it.
+    // MT5 can draw the live quote inside its chart canvas, where DOM text scanning
+    // cannot see it. OCR the rendered WebView and select the numeric label sitting
+    // on the red live-price badge rather than static axis ticks.
     private fun captureChartPrice() {
         val view = web ?: return
         if (ocrBusy || !view.isShown || view.width < 100 || view.height < 100) return
@@ -279,56 +280,51 @@ class OverlayService : Service() {
                 view.draw(Canvas(it))
             }
         } catch (_: Exception) { return }
-        val left = (bitmap.width * 0.78f).toInt().coerceAtMost(bitmap.width - 1)
-        val top = (bitmap.height * 0.12f).toInt()
-        val bottom = (bitmap.height * 0.90f).toInt().coerceAtLeast(top + 1)
-        var minX = bitmap.width
-        var maxX = -1
-        val rowCounts = IntArray(bottom - top)
-        for (y in top until bottom) {
-            var count = 0
-            for (x in left until bitmap.width) {
-                val pixel = bitmap.getPixel(x, y)
-                val red = Color.red(pixel)
-                val green = Color.green(pixel)
-                val blue = Color.blue(pixel)
-                if (red > 165 && red > green * 1.35 && red > blue * 1.25 && green < 145) {
-                    count++
-                    if (x < minX) minX = x
-                    if (x > maxX) maxX = x
-                }
-            }
-            rowCounts[y - top] = count
-        }
-        bitmap.recycle()
-        val thickRows = rowCounts.indices.filter { rowCounts[it] >= 10 }
-        if (thickRows.size < 7 || maxX < minX) return
-        val y1 = (top + thickRows.first() - 5).coerceAtLeast(0)
-        val y2 = (top + thickRows.last() + 6).coerceAtMost(view.height)
-        val x1 = (minX - 5).coerceAtLeast(0)
-        val x2 = (maxX + 6).coerceAtMost(view.width)
-        if (x2 - x1 < 28 || y2 - y1 < 14) return
-        val full = try {
-            Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also {
-                view.draw(Canvas(it))
-            }
-        } catch (_: Exception) { return }
-        val badge = try { Bitmap.createBitmap(full, x1, y1, x2 - x1, y2 - y1) }
-            catch (_: Exception) { full.recycle(); return }
-        full.recycle()
         ocrBusy = true
-        val recognizer = ocrRecognizer ?: TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).also { ocrRecognizer = it }
-        recognizer.process(InputImage.fromBitmap(badge, 0))
+        val recognizer = ocrRecognizer ?: TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).also {
+            ocrRecognizer = it
+        }
+        recognizer.process(InputImage.fromBitmap(bitmap, 0))
             .addOnSuccessListener { result ->
-                val number = Regex("""\b\d{1,8}\.\d{1,8}\b""")
-                    .findAll(result.text.replace(",", ""))
-                    .lastOrNull()?.value
-                if (number != null) {
-                    js("window.__fb && window.__fb.setOcrPrice(" + JSONObject.quote(number) + ")")
+                var best: Pair<String, Int>? = null
+                for (block in result.textBlocks) {
+                    for (line in block.lines) {
+                        for (element in line.elements) {
+                            val number = element.text.replace(",", "").trim()
+                            if (!Regex("""^\d{1,8}\.\d{1,8}$""").matches(number)) continue
+                            val rect = element.boundingBox ?: continue
+                            if (rect.centerX() < bitmap.width * 0.68f) continue
+                            val x1 = (rect.left - 9).coerceAtLeast(0)
+                            val x2 = (rect.right + 9).coerceAtMost(bitmap.width)
+                            val y1 = (rect.top - 7).coerceAtLeast(0)
+                            val y2 = (rect.bottom + 7).coerceAtMost(bitmap.height)
+                            var redPixels = 0
+                            var samples = 0
+                            for (y in y1 until y2 step 2) {
+                                for (x in x1 until x2 step 2) {
+                                    val pixel = bitmap.getPixel(x, y)
+                                    val red = Color.red(pixel)
+                                    val green = Color.green(pixel)
+                                    val blue = Color.blue(pixel)
+                                    if (red > 165 && red > green * 1.35 && red > blue * 1.25 && green < 145) {
+                                        redPixels++
+                                    }
+                                    samples++
+                                }
+                            }
+                            val score = if (samples == 0) 0 else redPixels * 1000 / samples
+                            if (score > (best?.second ?: 0)) best = number to score
+                        }
+                    }
+                }
+                val candidate = best
+                if (candidate != null && candidate.second >= 90) {
+                    js("window.__fb && window.__fb.setOcrPrice(" + JSONObject.quote(candidate.first) + ")")
+                    setStatus("Live chart price detected by OCR: " + candidate.first)
                 }
             }
             .addOnCompleteListener {
-                badge.recycle()
+                bitmap.recycle()
                 ocrBusy = false
             }
     }
