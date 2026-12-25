@@ -31,10 +31,8 @@ import android.widget.TextView
 import org.json.JSONObject
 
 /**
- * Foreground service that shows a floating, draggable, resizable window containing the
- * Deriv MT5 demo web terminal. The page stays visible, so its scripts keep running while
- * you use other apps. A small script (assets/bot.js) handles login, "teach the buttons",
- * and the strategy loop.
+ * Foreground service that keeps the Deriv MT5 demo terminal in a floating WebView.
+ * The bot script discovers supported terminal controls after the user presses Start.
  */
 class OverlayService : Service() {
 
@@ -132,7 +130,6 @@ class OverlayService : Service() {
             setPadding(dp(4), dp(4), dp(4), dp(4))
         }
 
-        // ---- row 1: drag handle, minimise, close ----
         val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val title = TextView(this).apply {
             text = "≡  FloatBot  (drag here)"
@@ -142,10 +139,15 @@ class OverlayService : Service() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         title.setOnTouchListener(object : View.OnTouchListener {
-            var sx = 0; var sy = 0; var tx = 0f; var ty = 0f
+            var sx = 0
+            var sy = 0
+            var tx = 0f
+            var ty = 0f
             override fun onTouch(v: View, e: MotionEvent): Boolean {
                 when (e.action) {
-                    MotionEvent.ACTION_DOWN -> { sx = params.x; sy = params.y; tx = e.rawX; ty = e.rawY }
+                    MotionEvent.ACTION_DOWN -> {
+                        sx = params.x; sy = params.y; tx = e.rawX; ty = e.rawY
+                    }
                     MotionEvent.ACTION_MOVE -> {
                         params.x = sx + (e.rawX - tx).toInt()
                         params.y = sy + (e.rawY - ty).toInt()
@@ -160,7 +162,6 @@ class OverlayService : Service() {
         row1.addView(smallBtn("✕") { stopSelf() })
         container.addView(row1)
 
-        // ---- row 2: bot controls ----
         val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         botBtn = smallBtn("▶ Start") { toggleBot() }
         focusBtn = smallBtn("⌨ off") { toggleFocusable(container) }
@@ -176,7 +177,6 @@ class OverlayService : Service() {
         }
         container.addView(statusTv)
 
-        // ---- web view ----
         val w = WebView(this)
         web = w
         w.settings.apply {
@@ -208,7 +208,6 @@ class OverlayService : Service() {
         )
         container.addView(w)
 
-        // ---- resize handle ----
         val handle = TextView(this).apply {
             text = "◢  resize"
             setTextColor(Color.LTGRAY)
@@ -217,10 +216,15 @@ class OverlayService : Service() {
             setPadding(dp(8), dp(6), dp(8), dp(2))
         }
         handle.setOnTouchListener(object : View.OnTouchListener {
-            var sw = 0; var sh = 0; var tx = 0f; var ty = 0f
+            var sw = 0
+            var sh = 0
+            var tx = 0f
+            var ty = 0f
             override fun onTouch(v: View, e: MotionEvent): Boolean {
                 when (e.action) {
-                    MotionEvent.ACTION_DOWN -> { sw = params.width; sh = params.height; tx = e.rawX; ty = e.rawY }
+                    MotionEvent.ACTION_DOWN -> {
+                        sw = params.width; sh = params.height; tx = e.rawX; ty = e.rawY
+                    }
                     MotionEvent.ACTION_MOVE -> {
                         params.width = (sw + (e.rawX - tx).toInt()).coerceAtLeast(dp(220))
                         params.height = (sh + (e.rawY - ty).toInt()).coerceAtLeast(dp(180))
@@ -237,11 +241,102 @@ class OverlayService : Service() {
         w.loadUrl(TERMINAL_URL)
     }
 
-    // ---------- controls ----------
     private fun toggleBot() {
         botRunning = !botRunning
         botBtn.text = if (botRunning) "■ Stop" else "▶ Start"
         js(if (botRunning) "window.__fb && window.__fb.start()" else "window.__fb && window.__fb.stop()")
     }
 
+    private fun toggleFocusable(container: View) {
+        focusable = !focusable
+        params.flags = if (focusable) {
+            params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+        } else {
+            params.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        }
+        focusBtn.text = if (focusable) "⌨ on" else "⌨ off"
+        wm.updateViewLayout(container, params)
+        if (focusable) setStatus("Keyboard on. Other apps can't type until you turn it off.")
+    }
 
+    private fun toggleMinimize(container: View) {
+        if (!minimized) {
+            savedW = params.width
+            savedH = params.height
+            params.width = dp(260)
+            params.height = dp(170)
+        } else {
+            params.width = savedW
+            params.height = savedH
+        }
+        minimized = !minimized
+        wm.updateViewLayout(container, params)
+    }
+
+    private fun doLogin() {
+        if (!store.hasCredentials()) {
+            setStatus("No saved credentials. Open the app and save them.")
+            return
+        }
+        val call = "window.__fb && window.__fb.autologin(" +
+            "${JSONObject.quote(store.login())}," +
+            "${JSONObject.quote(store.password())}," +
+            "${JSONObject.quote(store.server())})"
+        js(call)
+        setStatus("Logging in…")
+    }
+
+    private fun injectBotScript(view: WebView) {
+        val script = assets.open("bot.js").bufferedReader().use { it.readText() }
+        view.evaluateJavascript(script, null)
+    }
+
+    private fun js(code: String) {
+        web?.evaluateJavascript(code, null)
+    }
+
+    private fun setStatus(msg: String) {
+        ui.post { if (::statusTv.isInitialized) statusTv.text = msg }
+    }
+
+    inner class Bridge {
+        @JavascriptInterface
+        fun getSelectors(): String {
+            val o = JSONObject()
+            for ((k, v) in selPrefs.all) o.put(k, v.toString())
+            return o.toString()
+        }
+
+        @JavascriptInterface
+        fun saveSelector(name: String, selector: String) {
+            selPrefs.edit().putString(name, selector).apply()
+        }
+
+        @JavascriptInterface
+        fun status(msg: String) = setStatus(msg)
+    }
+
+    private fun smallBtn(label: String, onClick: () -> Unit): TextView = TextView(this).apply {
+        text = label
+        setTextColor(Color.WHITE)
+        textSize = 13f
+        setBackgroundColor(Color.parseColor("#2C3D57"))
+        gravity = Gravity.CENTER
+        setPadding(dp(10), dp(8), dp(10), dp(8))
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
+        setOnClickListener { onClick() }
+    }
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    override fun onDestroy() {
+        try { root?.let { wm.removeView(it) } } catch (_: Exception) {}
+        web?.destroy()
+        web = null
+        root = null
+        wakeLock?.let { if (it.isHeld) it.release() }
+        super.onDestroy()
+    }
+}
