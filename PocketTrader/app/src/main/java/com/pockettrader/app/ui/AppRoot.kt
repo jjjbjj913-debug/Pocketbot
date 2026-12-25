@@ -89,6 +89,10 @@ fun AppRoot(engine: TradingEngine) {
     val balance by engine.balance.collectAsStateWithLifecycle()
     val auto by engine.autoEnabled.collectAsStateWithLifecycle()
 
+    LaunchedEffect(platformMode) {
+        if (platformMode == PlatformMode.MT5) engine.disconnect()
+    }
+
     if (showWebLogin) {
         LoginWebViewScreen(
             onCaptured = { engine.saveSession(it) },
@@ -117,13 +121,19 @@ fun AppRoot(engine: TradingEngine) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("POCKETTRADER", fontWeight = FontWeight.ExtraBold, color = GoldAccent, fontSize = 17.sp, letterSpacing = 1.4.sp)
-                        Text("${account.name}  ·  ${connLabel(conn)}  ·  Balance ${balance?.let { "%.2f".format(it) } ?: "--"}", fontSize = 12.sp, color = MutedText)
+                        if (platformMode == PlatformMode.MT5) {
+                            Text("MT5  ·  terminal mode  ·  Pocket Option feed disconnected", fontSize = 12.sp, color = MutedText)
+                        } else {
+                            Text("${account.name}  ·  ${connLabel(conn)}  ·  Balance ${balance?.let { "%.2f".format(it) } ?: "--"}", fontSize = 12.sp, color = MutedText)
+                        }
                     }
-                    SingleChoiceSegmentedButtonRow {
-                        SegmentedButton(selected = account == AccountType.DEMO, onClick = { message = engine.switchAccount(AccountType.DEMO) },
-                            shape = SegmentedButtonDefaults.itemShape(0, 2)) { Text("Demo") }
-                        SegmentedButton(selected = account == AccountType.REAL, onClick = { if (account != AccountType.REAL) confirmReal = true },
-                            shape = SegmentedButtonDefaults.itemShape(1, 2)) { Text("Real") }
+                    if (platformMode == PlatformMode.POCKET_OPTION) {
+                        SingleChoiceSegmentedButtonRow {
+                            SegmentedButton(selected = account == AccountType.DEMO, onClick = { message = engine.switchAccount(AccountType.DEMO) },
+                                shape = SegmentedButtonDefaults.itemShape(0, 2)) { Text("Demo") }
+                            SegmentedButton(selected = account == AccountType.REAL, onClick = { if (account != AccountType.REAL) confirmReal = true },
+                                shape = SegmentedButtonDefaults.itemShape(1, 2)) { Text("Real") }
+                        }
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -210,7 +220,9 @@ fun AppRoot(engine: TradingEngine) {
         },
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize().background(BgCream)) {
-            when (tab) {
+            if (platformMode == PlatformMode.MT5) {
+                Mt5ModeScreen(onOpenTerminal = { showWebLogin = true })
+            } else when (tab) {
                 Tab.DESK -> TradingDeskScreen(engine) { tab = Tab.TRADE }
                 Tab.HOME -> HomeDashboard(
                     engine,
@@ -226,6 +238,28 @@ fun AppRoot(engine: TradingEngine) {
                 Tab.LOG -> JournalScreen(engine)
                 Tab.ACCOUNT -> AccountScreen(engine, onWebLogin = { showWebLogin = true }) { message = it }
             }
+        }
+    }
+}
+
+@Composable
+private fun Mt5ModeScreen(onOpenTerminal: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().background(Color(0xFF090B10)).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text("MT5 TRADING TERMINAL", color = GoldAccent, fontWeight = FontWeight.Black, fontSize = 17.sp)
+        TactilePanel {
+            Text("MT5 MODE IS ISOLATED", color = GreenBuy, fontWeight = FontWeight.Bold)
+            Text("Pocket Option has been disconnected. Its balance, symbols, prices, signals and orders are not used in this mode.", color = InkDark, fontSize = 13.sp)
+        }
+        Button(onClick = onOpenTerminal, modifier = Modifier.fillMaxWidth().height(54.dp)) {
+            Text("CONNECT TO MT5 MARKET")
+        }
+        TactilePanel {
+            Text("TERMINAL CONNECTION", color = GoldAccent, fontWeight = FontWeight.Bold)
+            Text("The Deriv MT5 web terminal opens separately inside the app. Sign in there with your MT5 login ID, password and server.", color = InkDark, fontSize = 13.sp)
+            Text("The app's MT5 balance, live market feed, chart scanner and order execution are not yet connected to that terminal. No trades can be placed from the Pocket Option engine in MT5 mode.", color = MutedText, fontSize = 12.sp)
         }
     }
 }
