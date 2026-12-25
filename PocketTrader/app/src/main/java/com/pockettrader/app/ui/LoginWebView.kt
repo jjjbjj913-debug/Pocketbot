@@ -19,6 +19,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,29 +60,45 @@ private const val HOOK_JS = """
 })();
 """
 
-private const val LOGIN_URL = "https://mt5-demo-web.deriv.com/terminal/chart"
-private const val DEMO_URL = "https://mt5-demo-web.deriv.com/terminal/chart"
-private const val REAL_URL = "https://mt5-demo-web.deriv.com/terminal/chart"
+private const val LOGIN_URL = "https://pocketoption.com/en/login/"
+private const val DEMO_URL = "https://pocketoption.com/en/cabinet/demo-quick-high-low/"
+private const val REAL_URL = "https://pocketoption.com/en/cabinet/quick-high-low/"
+private const val MT5_URL = "https://mt5-demo-web.deriv.com/terminal/chart"
 
 @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
 @Composable
-fun LoginWebViewScreen(onCaptured: (SessionInfo) -> Unit, onClose: () -> Unit) {
+fun LoginWebViewScreen(
+    onCaptured: (SessionInfo) -> Unit,
+    onClose: () -> Unit,
+    isMt5: Boolean,
+    onPlatformChange: (PlatformMode) -> Unit
+) {
     var demoOk by remember { mutableStateOf(false) }
     var realOk by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Sign in below. Then open Demo and/or Real so the app can capture each session.") }
     var webView by remember { mutableStateOf<WebView?>(null) }
     val main = remember { Handler(Looper.getMainLooper()) }
 
+    LaunchedEffect(isMt5) {
+        webView?.loadUrl(if (isMt5) MT5_URL else LOGIN_URL)
+        status = if (isMt5) "Deriv MT5 terminal. Sign in using the terminal's own login."
+            else "Sign in below. Then open Demo and/or Real so the app can capture each session."
+    }
+
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { onPlatformChange(PlatformMode.POCKET_OPTION) }, enabled = isMt5) { Text("Pocket Option") }
+                OutlinedButton(onClick = { onPlatformChange(PlatformMode.MT5) }, enabled = !isMt5) { Text("MT5") }
+            }
             Text(status)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AssistChip(onClick = {}, label = { Text(if (demoOk) "Demo captured ✓" else "Demo: not yet") })
                 AssistChip(onClick = {}, label = { Text(if (realOk) "Real captured ✓" else "Real: not yet") })
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { webView?.loadUrl(DEMO_URL) }) { Text("Open Demo") }
-                OutlinedButton(onClick = { webView?.loadUrl(REAL_URL) }) { Text("Open Real") }
+                OutlinedButton(onClick = { webView?.loadUrl(if (isMt5) MT5_URL else DEMO_URL) }) { Text("Open Demo") }
+                OutlinedButton(onClick = { webView?.loadUrl(if (isMt5) MT5_URL else REAL_URL) }) { Text("Open Real") }
                 Button(onClick = onClose) { Text("Done") }
             }
         }
@@ -119,7 +136,7 @@ fun LoginWebViewScreen(onCaptured: (SessionInfo) -> Unit, onClose: () -> Unit) {
                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = false
                 }
                 if (!docStart) status = "Old Android System WebView: capture may miss the session. Update WebView or use Paste."
-                loadUrl(LOGIN_URL)
+                loadUrl(if (isMt5) MT5_URL else LOGIN_URL)
                 webView = this
             }
         })
