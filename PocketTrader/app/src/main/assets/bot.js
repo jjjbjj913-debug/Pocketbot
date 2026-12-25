@@ -30,62 +30,46 @@
   }
   function discoverSelectors() {
     var all=Array.prototype.slice.call(document.querySelectorAll("button,[role=button],[onclick],a,[tabindex],input,select,[contenteditable=true],table tr,tbody tr,td,span,div,svg"));
-    function valid(k) { var e=find(k); return shown(e); }
-    function textMatch(re) {
-      var hit=firstVisible(all,function(e){
+    function valid(k) { return shown(find(k)); }
+    function match(re) {
+      return firstVisible(all,function(e) {
         var t=labelOf(e);
         return re.test(t) && (!e.children.length || /^(buy|sell|close)/i.test(t));
       });
-      if(!hit) return null;
-      var p=hit;
-      for(var n=0;n<4&&p&&!/^(BUTTON|A|INPUT)$/.test(p.tagName)&&!p.getAttribute("role")&&!p.hasAttribute("onclick");n++) p=p.parentElement;
-      return p||hit;
     }
-    if(!valid("buy")) remember("buy",textMatch(/buy\\s+by\\s+market|^buy(?:\\s+market)?(?:\\b|$)/i));
-    if(!valid("sell")) remember("sell",textMatch(/sell\\s+by\\s+market|^sell(?:\\s+market)?(?:\\b|$)/i));
-    if(!valid("close")) remember("close",textMatch(/^close(?:\\s+(?:position|by market|all))?(?:\\b|$)|^×$/i));
+    if(!valid("buy")) remember("buy",match(/buy by market|buy market|^buy$/i));
+    if(!valid("sell")) remember("sell",match(/sell by market|sell market|^sell$/i));
+    if(!valid("close")) remember("close",match(/^close|close position|close all|^×$/i));
     var fields=Array.prototype.slice.call(document.querySelectorAll("input,select,[role=spinbutton],[contenteditable=true]"));
-    function fieldMatch(re) {
-      return firstVisible(fields,function(e){
-        var t=labelOf(e), lab=e.id?document.querySelector('label[for="'+e.id.replace(/"/g,'\\\"')+'"]'):null;
-        return re.test(t+" "+(lab?labelOf(lab):""));
-      });
-    }
-    if(!valid("volume")) remember("volume",fieldMatch(/\\b(volume|lot size|lots)\\b/i));
-    if(!valid("sl")) remember("sl",fieldMatch(/\\b(stop.?loss|stop loss)\\b/i));
+    function field(re) { return firstVisible(fields,function(e){return re.test(labelOf(e));}); }
+    if(!valid("volume")) remember("volume",field(/volume|lot size|lots/i));
+    if(!valid("sl")) remember("sl",field(/stop.?loss|stop loss/i));
     if(!valid("price")) {
-      var priceEl=firstVisible(all,function(e){
-        if(e.children.length>2) return false;
-        var t=[e.getAttribute("aria-label"),e.getAttribute("title"),e.getAttribute("data-testid")].filter(Boolean).join(" ");
-        return /\\b(bid|ask|current price|market price|quote price)\\b/i.test(t);
-      });
-      if(!priceEl) {
+      var p=match(/bid|ask|current price|market price|quote price/i);
+      if(!p) {
         var nums=all.filter(function(e){
           if(!shown(e)||e.children.length||e.closest("button,a,input,table")) return false;
           var t=val(e).replace(/,/g,"");
-          if(!/^\\d{1,8}\\.\\d{1,8}$/.test(t)) return false;
-          var r=e.getBoundingClientRect(), cs=window.getComputedStyle?window.getComputedStyle(e):null;
-          return r.width>0&&r.height>0&&r.right>window.innerWidth*0.55&&cs&&cs.color!=="rgb(128, 128, 128)";
+          if(!/^[0-9]{1,8}[.][0-9]{1,8}$/.test(t)) return false;
+          var r=e.getBoundingClientRect(), cs=window.getComputedStyle(e);
+          return r.width>0&&r.height>0&&r.right>window.innerWidth*0.55&&cs.color!=="rgb(128, 128, 128)";
         });
-        nums.sort(function(a,b){
-          var ar=a.getBoundingClientRect(),br=b.getBoundingClientRect();
-          return (parseFloat(window.getComputedStyle(b).fontSize)||0)-(parseFloat(window.getComputedStyle(a).fontSize)||0) || br.right-ar.right;
+        nums.sort(function(x,y){
+          var xr=x.getBoundingClientRect(), yr=y.getBoundingClientRect();
+          return (parseFloat(window.getComputedStyle(y).fontSize)||0)-(parseFloat(window.getComputedStyle(x).fontSize)||0) || yr.right-xr.right;
         });
-        priceEl=nums[0]||null;
+        p=nums[0]||null;
       }
-      if(priceEl) remember("price",priceEl);
+      if(p) remember("price",p);
     }
     var rows=Array.prototype.slice.call(document.querySelectorAll("tr,[role=row]"));
     if(!valid("position")) {
-      var row=firstVisible(rows,function(e){
-        var t=labelOf(e);
-        return /\\b(buy|sell)\\b/.test(t)&&/\\b\\d+(?:\\.\\d+)?\\b/.test(t)&&!/history|deal/i.test(t);
-      });
+      var row=firstVisible(rows,function(e){var t=labelOf(e);return /buy|sell/i.test(t)&&/[0-9]/.test(t)&&!/history|deal/i.test(t);});
       if(row) remember("position",row);
     }
     if(!valid("profit")) {
-      var profitEl=textMatch(/profit|floating p\\/?l/i);
-      if(profitEl) remember("profit",profitEl);
+      var pr=match(/profit|floating p.l/i);
+      if(pr) remember("profit",pr);
     }
     return ["price","buy","sell","close","volume","sl","position","profit"].filter(function(k){return !valid(k);});
   }
@@ -224,9 +208,10 @@
   function trade(p) {
     if (pending||active||positionOpen()||Date.now()-lastEntry<CFG.cooldownMs) return;
     if (!/demo/i.test(demoServer)) { say("Trading locked: connect using Deriv-Demo."); return; }
-    if (!find("volume")||!find("sl")||!find("position")||!find("profit")||!find("close")) {
-      say("Race AI needs Teach: Volume, Stop Loss, open Position row and floating Profit field."); return;
-    }
+    discoverSelectors();
+    if (!find("buy")||!find("sell")) { say("Waiting for MT5 New Order screen: open New Order so Buy by Market and Sell by Market are visible."); return; }
+    if (!find("volume")||!find("sl")) { say("Order controls not detected safely. Open New Order and keep Volume and Stop Loss visible."); return; }
+    if (!find("position")||!find("profit")||!find("close")) { say("Waiting for Trade/Positions controls before enabling an order."); return; }
     var c=candidate();
     if(!c) { say("Random-learning mode scanning for next closed candle"); return; }
     var d=choose(c), sl=stopLoss(p,d.dir);
@@ -283,13 +268,9 @@
       if(timer)return;
       if(!/demo/i.test(demoServer)){say("Trading locked. Connect to Deriv-Demo first.");return;}
       discoverSelectors();
-      var required=["price","buy","sell","close"].filter(function(n){return !find(n);});
-      if(required.length){
-        say("MT5 auto-scan could not identify: "+required.join(", ")+". Keep the chart and Trade/Positions panel visible, then press Start again. No teaching is required.");
-        return;
-      }
+      var missing=discoverSelectors();
       timer=setInterval(tick,CFG.pollMs);
-      say("Automatic MT5 discovery complete. Random learning mode started · DEMO only · 0.01 lot");
+      say(missing.indexOf("price")>=0 ? "Started in scan-only mode. Waiting for a readable live price." : "Price detected. Scanning automatically; order controls are detected when New Order is open.");
     },
     stop:function(){if(timer){clearInterval(timer);timer=null;}say("Race AI stopped. Existing position left unchanged.");}
   };
