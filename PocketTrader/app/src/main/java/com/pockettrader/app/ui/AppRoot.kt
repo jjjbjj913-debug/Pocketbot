@@ -74,10 +74,13 @@ private val hms = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
 
 enum class Tab(val label: String) { DESK("Desk"), HOME("Home"), TRADE("Trade"), ANALYZE("Analyze"), RACE("Race AI"), AUTO("Auto"), LOG("Journal"), ACCOUNT("Account") }
 
+enum class PlatformMode { POCKET_OPTION, MT5 }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppRoot(engine: TradingEngine) {
     var tab by rememberSaveable { mutableStateOf(Tab.ACCOUNT.takeIf { !engine.sessions.value.first && !engine.sessions.value.second } ?: Tab.DESK) }
+    var platformMode by rememberSaveable { mutableStateOf(PlatformMode.POCKET_OPTION) }
     var showWebLogin by remember { mutableStateOf(false) }
     var confirmReal by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -87,7 +90,12 @@ fun AppRoot(engine: TradingEngine) {
     val auto by engine.autoEnabled.collectAsStateWithLifecycle()
 
     if (showWebLogin) {
-        LoginWebViewScreen(onCaptured = { engine.saveSession(it) }, onClose = { showWebLogin = false })
+        LoginWebViewScreen(
+            onCaptured = { engine.saveSession(it) },
+            onClose = { showWebLogin = false },
+            isMt5 = platformMode == PlatformMode.MT5,
+            onPlatformChange = { platformMode = it }
+        )
         return
     }
 
@@ -116,6 +124,22 @@ fun AppRoot(engine: TradingEngine) {
                             shape = SegmentedButtonDefaults.itemShape(0, 2)) { Text("Demo") }
                         SegmentedButton(selected = account == AccountType.REAL, onClick = { if (account != AccountType.REAL) confirmReal = true },
                             shape = SegmentedButtonDefaults.itemShape(1, 2)) { Text("Real") }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("PLATFORM", color = MutedText, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(end = 10.dp))
+                    SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
+                        SegmentedButton(
+                            selected = platformMode == PlatformMode.POCKET_OPTION,
+                            onClick = { platformMode = PlatformMode.POCKET_OPTION },
+                            shape = SegmentedButtonDefaults.itemShape(0, 2)
+                        ) { Text("Pocket Option") }
+                        SegmentedButton(
+                            selected = platformMode == PlatformMode.MT5,
+                            onClick = { platformMode = PlatformMode.MT5 },
+                            shape = SegmentedButtonDefaults.itemShape(1, 2)
+                        ) { Text("MT5") }
                     }
                 }
                 if (auto) {
