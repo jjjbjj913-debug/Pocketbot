@@ -1,360 +1,210 @@
-// FloatBot Race AI strategy for the Deriv MT5 web terminal.
-// Builds 1-minute candles from live terminal prices, applies the Race bend/momentum
-// entry model, and learns from the observed result of each completed position.
+// Race AI port for the floating Deriv MT5 terminal.
+// Uses closed 1-minute candles, candle-bend/momentum scoring and persistent Q-learning.
 (function () {
   if (window.__fb) return;
-
   var S = {};
-  try { S = JSON.parse(FloatBot.getSelectors() || "{}"); } catch (e) {}
+  try { S = JSON.parse(FloatBot.getSelectors() || "{}"); } catch (_) {}
+  var CFG = { pollMs: 1000, candleMs: 60000, maxCandles: 600, cooldownMs: 5000, lot: "0.01", slMultiple: 1.5 };
+  var bars = [], forming = null, timer = null, teachName = "", demoServer = "";
+  var lastEntry = 0, pending = null, active = null, wasOpen = false, lastProfit = null;
 
-  var CFG = {
-    pollMs: 1000,
-    timeframeMs: 60000,
-    maxCandles: 600,
-    cooldownMs: 5000,
-    volume: "0.01",
-    stopRangeMultiple: 1.5,
-    closeAbove: 0.00,
-    entryTimeoutMs: 20000
-  };
-
-  var candles = [];
-  var forming = null;
-  var timer = null;
-  var teachName = "";
-  var lastEntryAt = 0;
-  var pendingEntry = null;
-  var activeTrade = null;
-  var lastProfit = null;
-  var wasOpen = false;
-  var demoServer = "";
-
-  function say(m) { try { FloatBot.status(String(m)); } catch (e) {} }
-  function visible(el) {
-    return !!(el && (el.offsetWidth || el.offsetHeight || el.getClientRects().length));
-  }
-  function find(name) {
-    if (!S[name]) return null;
-    try { return document.querySelector(S[name]); } catch (e) { return null; }
-  }
-  function textOf(el) { return el ? String(el.value !== undefined && el.value !== "" ? el.value : el.textContent || "").trim() : ""; }
-  function setVal(el, value) {
-    if (!el || !visible(el)) return false;
-    if (el.isContentEditable) {
-      el.textContent = String(value);
-    } else if ("value" in el) {
-      var proto = Object.getPrototypeOf(el);
-      var desc = Object.getOwnPropertyDescriptor(proto, "value");
-      if (desc && desc.set) desc.set.call(el, String(value)); else el.value = String(value);
-    } else {
-      return false;
-    }
-    el.dispatchEvent(new Event("input", { bubbles: true }));
-    el.dispatchEvent(new Event("change", { bubbles: true }));
-    el.dispatchEvent(new Event("blur", { bubbles: true }));
+  function say(s) { try { FloatBot.status(String(s)); } catch (_) {} }
+  function find(n) { try { return S[n] ? document.querySelector(S[n]) : null; } catch (_) { return null; } }
+  function shown(e) { return !!(e && (e.offsetWidth || e.offsetHeight || e.getClientRects().length)); }
+  function val(e) { return e ? String(e.value !== undefined && e.value !== "" ? e.value : e.textContent || "").trim() : ""; }
+  function setVal(e, v) {
+    if (!e || !shown(e)) return false;
+    if (e.isContentEditable) e.textContent = String(v);
+    else if ("value" in e) {
+      var d = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e), "value");
+      if (d && d.set) d.set.call(e, String(v)); else e.value = String(v);
+    } else return false;
+    e.dispatchEvent(new Event("input", { bubbles: true }));
+    e.dispatchEvent(new Event("change", { bubbles: true }));
     return true;
   }
-  function clickEl(el) {
-    if (!el || !visible(el)) return false;
+  function click(e) {
+    if (!e || !shown(e)) return false;
     ["pointerdown", "mousedown", "pointerup", "mouseup", "click"].forEach(function (t) {
-      el.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, view: window }));
+      e.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, view: window }));
     });
     return true;
   }
-  function clickNamed(name) {
-    var el = find(name);
-    if (!el || !visible(el)) { say("Can't find visible '" + name + "' control. Teach it again."); return false; }
-    return clickEl(el);
+  function clickName(n) {
+    var e = find(n);
+    if (!click(e)) { say("Missing visible " + n + " selector. Teach it again."); return false; }
+    return true;
   }
-  function readPrice() {
-    var el = find("price");
-    if (!el || !visible(el)) return null;
-    var n = parseFloat(textOf(el).replace(/,/g, "").replace(/[^0-9.\-]/g, ""));
+  function priceNow() {
+    var e = find("price");
+    if (!shown(e)) return null;
+    var n = parseFloat(val(e).replace(/,/g, "").replace(/[^0-9.\-]/g, ""));
     return isFinite(n) ? n : null;
   }
-  function readProfit() {
-    var el = find("profit");
-    if (!el || !visible(el)) return null;
-    var raw = textOf(el).replace(/,/g, "");
-    var matches = raw.match(/[-+]?\d+(?:\.\d+)?/g);
-    if (!matches || !matches.length) return null;
-    var n = Number(matches[matches.length - 1]);
-    return isFinite(n) ? n : null;
+  function profitNow() {
+    var e = find("profit");
+    if (!shown(e)) return null;
+    var a = val(e).replace(/,/g, "").match(/[-+]?\d+(?:\.\d+)?/g);
+    return a && isFinite(Number(a[a.length - 1])) ? Number(a[a.length - 1]) : null;
   }
-  function hasPosition() {
-    var el = find("position");
-    if (!el || !visible(el)) return false;
-    var t = textOf(el);
-    return !!t && !/no open positions|no positions|empty|symbol/i.test(t);
+  function positionOpen() {
+    var e = find("position");
+    var t = shown(e) ? val(e) : "";
+    return !!t && !/no open positions|no positions|empty/i.test(t);
   }
-  function decimalsFor(price) {
-    var raw = textOf(find("price"));
-    var m = raw.match(/\.(\d+)/);
-    return m ? Math.min(8, m[1].length) : 2;
-  }
-  function updateCandle(price, now) {
-    var bucket = Math.floor(now / CFG.timeframeMs);
-    if (!forming) {
-      forming = { bucket: bucket, open: price, high: price, low: price, close: price };
-      return false;
+  function candleTick(p, now) {
+    var b = Math.floor(now / CFG.candleMs);
+    if (!forming) { forming = { b:b, open:p, high:p, low:p, close:p }; return false; }
+    if (b > forming.b) {
+      bars.push(forming);
+      if (bars.length > CFG.maxCandles) bars.shift();
+      forming = { b:b, open:p, high:p, low:p, close:p };
+      return true;
     }
-    if (bucket !== forming.bucket) {
-      if (bucket > forming.bucket) {
-        candles.push(forming);
-        if (candles.length > CFG.maxCandles) candles.shift();
-        forming = { bucket: bucket, open: price, high: price, low: price, close: price };
-        return true;
-      }
-      return false;
+    if (b === forming.b) {
+      forming.high = Math.max(forming.high,p);
+      forming.low = Math.min(forming.low,p);
+      forming.close = p;
     }
-    forming.high = Math.max(forming.high, price);
-    forming.low = Math.min(forming.low, price);
-    forming.close = price;
     return false;
   }
-
-  // Race AI: the prior candles form the straight; a counter candle with a rejection
-  // wick is a bend. The learner chooses BUY/SELL using persisted contextual Q-values.
-  function raceCandidate() {
-    if (candles.length < 5) return null;
-    var lastFive = candles.slice(-5);
-    var prior = lastFive.slice(0, 4);
-    var last = lastFive[4];
-    var priorMove = prior.reduce(function (sum, c) { return sum + c.close - c.open; }, 0);
-    var priorRange = prior.reduce(function (sum, c) { return sum + Math.max(c.high - c.low, 1e-9); }, 0) / prior.length;
-    var lastRange = Math.max(last.high - last.low, 1e-9);
-    var lastBody = last.close - last.open;
-    var upperWick = last.high - Math.max(last.open, last.close);
-    var lowerWick = Math.min(last.open, last.close) - last.low;
-    var trend = priorMove >= 0 ? 1 : -1;
-    var counterBody = trend > 0 ? lastBody < 0 : lastBody > 0;
-    var rejectionWick = trend > 0 ? lowerWick : upperWick;
-    var bend = Math.max(0, Math.min(1, rejectionWick / lastRange));
-    var momentum = Math.max(-2, Math.min(2, priorMove / Math.max(priorRange * prior.length, 1e-9)));
-    var turning = counterBody && bend >= 0.30;
+  function candidate() {
+    if (bars.length < 5) return null;
+    var x = bars.slice(-5), prior = x.slice(0,4), last = x[4];
+    var move = prior.reduce(function(s,c){return s+c.close-c.open;},0);
+    var avg = prior.reduce(function(s,c){return s+Math.max(c.high-c.low,1e-9);},0)/4;
+    var range = Math.max(last.high-last.low,1e-9), body = last.close-last.open;
+    var upper = last.high-Math.max(last.open,last.close);
+    var lower = Math.min(last.open,last.close)-last.low;
+    var trend = move >= 0 ? 1 : -1;
+    var counter = trend > 0 ? body < 0 : body > 0;
+    var bend = Math.max(0,Math.min(1,(trend > 0 ? lower : upper)/range));
+    var momentum = Math.max(-2,Math.min(2,move/Math.max(avg*4,1e-9)));
+    var turning = counter && bend >= 0.30;
     var intended = turning ? (trend > 0 ? "SELL" : "BUY") :
       momentum > 0.08 ? "BUY" : momentum < -0.08 ? "SELL" : null;
     if (!intended) return null;
-    var strength = Math.max(0, Math.min(100, Math.floor(Math.abs(momentum) * 35 + bend * 45)));
     return {
-      intended: intended,
-      strength: strength,
-      bendBucket: Math.max(0, Math.min(9, Math.floor(bend * 10))),
-      momentumBucket: Math.max(0, Math.min(7, Math.floor(Math.abs(momentum) * 4))),
-      score: Math.abs(momentum) + bend * 1.5
+      bend:Math.min(9,Math.floor(bend*10)),
+      mom:Math.min(7,Math.floor(Math.abs(momentum)*4)),
+      strength:Math.max(0,Math.min(100,Math.floor(Math.abs(momentum)*35+bend*45))),
+      score:Math.abs(momentum)+bend*1.5
     };
   }
-
-  function keyFor(state, direction, strength) {
-    var bucket = Math.floor(Math.max(0, Math.min(100, strength)) / 10) * 10;
-    return "floatbot.race.DEMO|" + state + "|" + direction + "|" + bucket;
+  function key(state,dir,strength) {
+    return "floatbot.race.DEMO|"+state+"|"+dir+"|"+(Math.floor(strength/10)*10);
   }
-  function estimate(key) {
-    var q = Number(localStorage.getItem(key + ".q") || 0);
-    var n = Number(localStorage.getItem(key + ".n") || 0);
-    return { q: isFinite(q) ? q : 0, n: isFinite(n) ? n : 0 };
+  function estimate(k) {
+    var q=Number(localStorage.getItem(k+".q")||0), n=Number(localStorage.getItem(k+".n")||0);
+    return {q:isFinite(q)?q:0,n:isFinite(n)?n:0};
   }
-  function learn(key, won) {
-    if (!key) return;
-    var old = estimate(key);
-    var reward = won ? 1 : -1;
-    var next = old.q + 0.15 * (reward - old.q);
-    localStorage.setItem(key + ".q", String(next));
-    localStorage.setItem(key + ".n", String(old.n + 1));
-    say("Race AI learned " + (won ? "WIN" : "LOSS") + " · Q " + next.toFixed(2) + " · " + (old.n + 1) + " samples");
+  function learn(k,win) {
+    if (!k) return;
+    var e=estimate(k), q=e.q+0.15*((win?1:-1)-e.q);
+    localStorage.setItem(k+".q",String(q)); localStorage.setItem(k+".n",String(e.n+1));
+    say("Race AI learned "+(win?"WIN":"LOSS")+" · Q "+q.toFixed(2)+" · "+(e.n+1)+" samples");
   }
-  function chooseDirection(candidate) {
-    var state = "RACE_BEND_" + candidate.bendBucket + "_MOM_" + candidate.momentumBucket;
-    var buyKey = keyFor(state, "BUY", candidate.strength);
-    var sellKey = keyFor(state, "SELL", candidate.strength);
-    var buy = estimate(buyKey);
-    var sell = estimate(sellKey);
-    var total = buy.n + sell.n;
-    var explore = total < 10 ? 0.30 : 0.12;
-    var direction;
-    if (Math.random() < explore || buy.q === sell.q) direction = Math.random() < 0.5 ? "BUY" : "SELL";
-    else direction = buy.q > sell.q ? "BUY" : "SELL";
-    return {
-      direction: direction,
-      key: direction === "BUY" ? buyKey : sellKey,
-      buy: buy,
-      sell: sell,
-      state: state
-    };
+  function choose(c) {
+    var state="RACE_BEND_"+c.bend+"_MOM_"+c.mom;
+    var bk=key(state,"BUY",c.strength), sk=key(state,"SELL",c.strength);
+    var b=estimate(bk), s=estimate(sk), n=b.n+s.n;
+    var explore=n<10?0.30:0.12;
+    var dir=(Math.random()<explore||b.q===s.q)?(Math.random()<0.5?"BUY":"SELL"):(b.q>s.q?"BUY":"SELL");
+    return {dir:dir,key:dir==="BUY"?bk:sk,b:b,s:s,bend:c.bend,mom:c.mom};
   }
-  function stopPrice(entry, direction) {
-    if (candles.length < 4) return null;
-    var sample = candles.slice(-5);
-    var avgRange = sample.reduce(function (sum, c) { return sum + Math.max(c.high - c.low, 0); }, 0) / sample.length;
-    var distance = avgRange * CFG.stopRangeMultiple;
-    if (!isFinite(distance) || distance <= 0) return null;
-    var decimals = decimalsFor(entry);
-    var level = direction === "BUY" ? entry - distance : entry + distance;
-    return level.toFixed(decimals);
+  function stopLoss(p,dir) {
+    var a=bars.slice(-5), avg=a.reduce(function(s,c){return s+c.high-c.low;},0)/a.length;
+    if (!isFinite(avg)||avg<=0) return null;
+    var raw=val(find("price")), m=raw.match(/\.(\d+)/), decimals=m?Math.min(8,m[1].length):2;
+    return (dir==="BUY"?p-avg*CFG.slMultiple:p+avg*CFG.slMultiple).toFixed(decimals);
   }
-  function readyToTrade() {
-    return !!find("buy") && !!find("sell") && !!find("volume") && !!find("sl") &&
-      !!find("position") && !!find("profit") && !!find("close");
-  }
-  function handlePosition(price) {
-    var open = hasPosition();
-    var profit = readProfit();
+  function managePosition() {
+    var open=positionOpen(), p=profitNow();
     if (open) {
-      wasOpen = true;
-      if (profit !== null) lastProfit = profit;
-      if (!activeTrade && pendingEntry) {
-        activeTrade = pendingEntry;
-        pendingEntry = null;
-        say("Race AI position confirmed · " + activeTrade.direction + " · volume " + CFG.volume);
-      }
-      if (profit !== null && profit > CFG.closeAbove && !activeTrade?.closing) {
-        if (clickNamed("close")) {
-          if (activeTrade) activeTrade.closing = true;
-          say("Close requested · floating P/L " + profit.toFixed(2));
-        }
+      wasOpen=true;
+      if (p!==null) lastProfit=p;
+      if (!active && pending) { active=pending; pending=null; say("MT5 position confirmed · "+active.dir+" · 0.01 lot"); }
+      if (p!==null && p>0 && !(active&&active.closing)) {
+        if (clickName("close")) { if(active) active.closing=true; say("Close requested · floating profit "+p.toFixed(2)); }
       }
       return true;
     }
     if (wasOpen) {
-      if (activeTrade && activeTrade.key) learn(activeTrade.key, lastProfit !== null && lastProfit > 0);
-      wasOpen = false;
-      activeTrade = null;
-      lastProfit = null;
-      say("Position closed · Race AI is scanning again");
-      return false;
+      if(active&&active.key) learn(active.key,lastProfit!==null&&lastProfit>0);
+      wasOpen=false; active=null; lastProfit=null;
+      say("Position closed · Race AI resuming scan");
     }
-    if (pendingEntry && Date.now() - pendingEntry.at > CFG.entryTimeoutMs) {
-      say("No open position confirmation. Check MT5 order result and selectors; no retry sent.");
-      pendingEntry = null;
+    if(pending&&Date.now()-pending.at>20000) {
+      say("No MT5 position confirmation. Check the terminal order result; no duplicate order sent.");
+      pending=null;
     }
     return false;
   }
-  function placeRaceTrade(price) {
-    if (pendingEntry || activeTrade || hasPosition()) return;
-    if (!/demo/i.test(demoServer)) {
-      say("Trading locked: connect with the Deriv-Demo server first.");
-      return;
+  function trade(p) {
+    if (pending||active||positionOpen()||Date.now()-lastEntry<CFG.cooldownMs) return;
+    if (!/demo/i.test(demoServer)) { say("Trading locked: connect using Deriv-Demo."); return; }
+    if (!find("volume")||!find("sl")||!find("position")||!find("profit")||!find("close")) {
+      say("Race AI needs Teach: Volume, Stop Loss, open Position row and floating Profit field."); return;
     }
-    if (!readyToTrade()) {
-      say("Race AI waiting: teach Volume, Stop Loss, open Position row and floating Profit.");
-      return;
-    }
-    if (Date.now() - lastEntryAt < CFG.cooldownMs) return;
-    var candidate = raceCandidate();
-    if (!candidate) {
-      say("Race AI scanning · waiting for a clear candle straight/bend setup");
-      return;
-    }
-    var choice = chooseDirection(candidate);
-    var sl = stopPrice(price, choice.direction);
-    if (!sl) { say("Race AI waiting for enough candle range to calculate stop loss."); return; }
-    if (!setVal(find("volume"), CFG.volume)) { say("Cannot set 0.01 lot size. Check the taught Volume field."); return; }
-    if (!setVal(find("sl"), sl)) { say("Cannot set automatic stop loss. Check the taught SL field."); return; }
-    var name = choice.direction.toLowerCase();
-    if (!clickNamed(name)) return;
-    lastEntryAt = Date.now();
-    pendingEntry = {
-      at: Date.now(),
-      direction: choice.direction,
-      key: choice.key,
-      bendBucket: candidate.bendBucket,
-      momentumBucket: candidate.momentumBucket,
-      closing: false
-    };
-    say("Race AI " + choice.direction + " sent · bend " + candidate.bendBucket + "/9 · momentum " +
-      candidate.momentumBucket + "/7 · Q BUY " + choice.buy.q.toFixed(2) + " / SELL " + choice.sell.q.toFixed(2) +
-      " · waiting for MT5 confirmation");
+    var c=candidate();
+    if(!c) { say("Race AI scanning for a clear candle straight/bend setup"); return; }
+    var d=choose(c), sl=stopLoss(p,d.dir);
+    if(!sl) return;
+    if(!setVal(find("volume"),CFG.lot)) { say("Cannot set 0.01 lot. Check Volume selector."); return; }
+    if(!setVal(find("sl"),sl)) { say("Cannot set automatic stop loss. Check Stop Loss selector."); return; }
+    if(!clickName(d.dir.toLowerCase())) return;
+    lastEntry=Date.now();
+    pending={at:Date.now(),dir:d.dir,key:d.key,closing:false};
+    say("Race AI "+d.dir+" sent · bend "+c.bend+"/9 · momentum "+c.mom+"/7 · Q BUY "+d.b.q.toFixed(2)+" / SELL "+d.s.q.toFixed(2)+" · awaiting MT5 confirmation");
   }
-
   function tick() {
-    var price = readPrice();
-    if (price === null) { say("Running, but price is unavailable. Teach Price again."); return; }
-    var closed = updateCandle(price, Date.now());
-    if (handlePosition(price)) return;
-    if (pendingEntry) return;
-    if (closed) {
-      say("Race AI · " + candles.length + " closed 1-minute candles · price " + price);
-      placeRaceTrade(price);
+    var p=priceNow();
+    if(p===null) { say("Price unavailable. Re-teach Price."); return; }
+    var closed=candleTick(p,Date.now());
+    if(managePosition()||pending) return;
+    if(closed) { say("Race AI · "+bars.length+" closed 1-minute candles · "+p); trade(p); }
+  }
+  function path(el) {
+    var a=[];
+    while(el&&el.nodeType===1&&a.length<7) {
+      if(el.id) { a.unshift("#"+el.id); break; }
+      var tag=el.tagName.toLowerCase(), par=el.parentElement;
+      if(par) { var same=Array.prototype.filter.call(par.children,function(x){return x.tagName===el.tagName;}); if(same.length>1) tag+=":nth-of-type("+(same.indexOf(el)+1)+")"; }
+      a.unshift(tag); el=par;
     }
+    return a.join(" > ");
   }
-
-  function stopTeachEvents(ev) {
-    if (!teachName) return;
-    ev.stopPropagation();
-  }
-  function cssPath(el) {
-    var parts = [];
-    while (el && el.nodeType === 1 && parts.length < 7) {
-      if (el.id) { parts.unshift("#" + (window.CSS && CSS.escape ? CSS.escape(el.id) : el.id)); break; }
-      var tag = el.tagName.toLowerCase();
-      var parent = el.parentElement;
-      if (parent) {
-        var same = Array.prototype.filter.call(parent.children, function (c) { return c.tagName === el.tagName; });
-        if (same.length > 1) tag += ":nth-of-type(" + (same.indexOf(el) + 1) + ")";
-      }
-      parts.unshift(tag);
-      el = parent;
-    }
-    return parts.join(" > ");
-  }
-  ["pointerdown", "mousedown", "touchstart", "pointerup", "mouseup", "touchend"].forEach(function (t) {
-    document.addEventListener(t, function (ev) { if (teachName) ev.stopPropagation(); }, true);
-  });
-  document.addEventListener("click", function (ev) {
-    if (!teachName) return;
+  document.addEventListener("click",function(ev) {
+    if(!teachName) return;
     ev.preventDefault(); ev.stopPropagation(); ev.stopImmediatePropagation();
-    var name = teachName;
-    var selector = cssPath(ev.target);
-    S[name] = selector;
-    try { FloatBot.saveSelector(name, selector); FloatBot.teachDone(); } catch (e) {}
-    say("Saved '" + name + "'. Tap Teach for the next required field.");
-    teachName = "";
-  }, true);
-
-  function autologin(login, password, server) {
-    demoServer = String(server || "");
-    var tries = 0;
-    var t = setInterval(function () {
+    S[teachName]=path(ev.target);
+    try { FloatBot.saveSelector(teachName,S[teachName]); FloatBot.teachDone(); } catch (_) {}
+    say("Saved "+teachName+". Tap Teach for the next field."); teachName="";
+  },true);
+  function autologin(login,password,server) {
+    demoServer=String(server||"");
+    var tries=0, timer=setInterval(function(){
       tries++;
-      var visibleInputs = Array.prototype.filter.call(document.querySelectorAll("input"), visible);
-      var pw = visibleInputs.filter(function (i) { return i.type === "password"; })[0];
-      if (!pw) {
-        if (tries > 60) { clearInterval(t); say("Login form not found (maybe already logged in). Server: " + demoServer); }
-        return;
-      }
-      clearInterval(t);
-      function label(i) { return ((i.name || "") + " " + (i.id || "") + " " + (i.placeholder || "") + " " + (i.getAttribute("aria-label") || "")).toLowerCase(); }
-      var textInputs = visibleInputs.filter(function (i) { return ["text", "number", "tel", "email", ""].indexOf((i.type || "text").toLowerCase()) >= 0; });
-      var loginEl = textInputs.filter(function (i) { return /login|account|user|id/.test(label(i)); })[0] || textInputs[0];
-      var serverEl = textInputs.filter(function (i) { return /server/.test(label(i)); })[0] || (textInputs.length > 1 ? textInputs[1] : null);
-      if (loginEl) setVal(loginEl, login);
-      setVal(pw, password);
-      if (serverEl && server) setVal(serverEl, server);
-      setTimeout(function () {
-        var btn = Array.prototype.filter.call(document.querySelectorAll("button, input[type=submit], [role=button]"), function (b) {
-          return visible(b) && /log\s?in|sign\s?in|connect/i.test((b.textContent || b.value || ""));
-        })[0];
-        if (btn) { clickEl(btn); say("Login submitted. Confirm the terminal shows Deriv-Demo."); }
-        else say("Filled the form but found no Login button. Tap it yourself.");
-      }, 600);
-    }, 500);
+      var inputs=Array.prototype.filter.call(document.querySelectorAll("input"),shown);
+      var pw=inputs.filter(function(x){return x.type==="password";})[0];
+      if(!pw){if(tries>60){clearInterval(timer);say("Login form not found. Confirm server is Deriv-Demo.");}return;}
+      clearInterval(timer);
+      var loginEl=inputs.filter(function(x){return /login|account|user|id/i.test((x.name||"")+" "+(x.id||"")+" "+(x.placeholder||""));})[0]||inputs[0];
+      var serverEl=inputs.filter(function(x){return /server/i.test((x.name||"")+" "+(x.id||"")+" "+(x.placeholder||""));})[0];
+      if(loginEl)setVal(loginEl,login); setVal(pw,password); if(serverEl)setVal(serverEl,server);
+      setTimeout(function(){var b=Array.prototype.filter.call(document.querySelectorAll("button,[role=button],input[type=submit]"),function(x){return shown(x)&&/log\s?in|sign\s?in|connect/i.test(x.textContent||x.value||"");})[0];if(b)click(b);},500);
+    },500);
   }
-
-  window.__fb = {
-    autologin: autologin,
-    teach: function (name) { teachName = name || ""; },
-    start: function () {
-      if (timer) return;
-      if (!/demo/i.test(demoServer)) { say("Race AI is demo-only. Connect using Deriv-Demo before starting."); return; }
-      if (!find("price") || !find("buy") || !find("sell") || !find("close")) {
-        say("Teach the existing Price, Buy, Sell and Close controls first."); return;
-      }
-      timer = setInterval(tick, CFG.pollMs);
-      say("Race AI started · DEMO only · 1-minute candles · one open position maximum");
+  window.__fb={
+    autologin:autologin,
+    teach:function(n){teachName=n||"";},
+    start:function(){
+      if(timer)return;
+      if(!/demo/i.test(demoServer)){say("Race AI locked. Connect to Deriv-Demo first.");return;}
+      if(!find("price")||!find("buy")||!find("sell")||!find("close")){say("Teach Price, Buy, Sell and Close first.");return;}
+      timer=setInterval(tick,CFG.pollMs);
+      say("Race AI started · DEMO only · 1-minute candles · one open position · 0.01 lot");
     },
-    stop: function () {
-      if (timer) { clearInterval(timer); timer = null; }
-      say("Race AI stopped. Existing open position is not force-closed.");
-    }
+    stop:function(){if(timer){clearInterval(timer);timer=null;}say("Race AI stopped. Existing position left unchanged.");}
   };
 })();
