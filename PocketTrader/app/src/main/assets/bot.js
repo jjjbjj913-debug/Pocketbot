@@ -47,18 +47,30 @@
     if(!valid("price")) {
       var p=match(/bid|ask|current price|market price|quote price/i);
       if(!p) {
-        var nums=all.filter(function(e){
-          if(!shown(e)||e.children.length||e.closest("button,a,input,table")) return false;
-          var t=val(e).replace(/,/g,"");
-          if(!/^[0-9]{1,8}[.][0-9]{1,8}$/.test(t)) return false;
-          var r=e.getBoundingClientRect(), cs=window.getComputedStyle(e);
-          return r.width>0&&r.height>0&&r.right>window.innerWidth*0.55&&cs.color!=="rgb(128, 128, 128)";
+        // Prefer MT5's live red quote badge on the chart's right edge.
+        // This avoids mistaking static price-axis ticks for the current quote.
+        var priceNodes=Array.prototype.slice.call(document.querySelectorAll("*,svg text"));
+        var redCandidates=[];
+        priceNodes.forEach(function(e) {
+          if(!shown(e) || (e.children && e.children.length)) return;
+          var t=val(e).replace(/,/g,"").trim();
+          if(!/^[0-9]{1,8}\.[0-9]{1,8}$/.test(t)) return;
+          var r=e.getBoundingClientRect();
+          if(r.width<=0 || r.height<=0 || r.right<window.innerWidth*0.72) return;
+          var node=e, redBg=false, redText=false, depth=0;
+          while(node && depth<4) {
+            var cs=window.getComputedStyle(node);
+            var bg=cs.backgroundColor||"", fg=cs.color||"";
+            var m=bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/i);
+            if(m && Number(m[1])>130 && Number(m[1])>Number(m[2])*1.35 && Number(m[1])>Number(m[3])*1.35) redBg=true;
+            var fm=fg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/i);
+            if(fm && Number(fm[1])>130 && Number(fm[1])>Number(fm[2])*1.35 && Number(fm[1])>Number(fm[3])*1.35) redText=true;
+            node=node.parentElement; depth++;
+          }
+          if(redBg || redText) redCandidates.push({el:e,score:(redBg?1000:0)+(redText?100:0)+r.right+(parseFloat(window.getComputedStyle(e).fontSize)||0)*4});
         });
-        nums.sort(function(x,y){
-          var xr=x.getBoundingClientRect(), yr=y.getBoundingClientRect();
-          return (parseFloat(window.getComputedStyle(y).fontSize)||0)-(parseFloat(window.getComputedStyle(x).fontSize)||0) || yr.right-xr.right;
-        });
-        p=nums[0]||null;
+        redCandidates.sort(function(a,b){return b.score-a.score;});
+        if(redCandidates.length) p=redCandidates[0].el;
       }
       if(p) remember("price",p);
     }
