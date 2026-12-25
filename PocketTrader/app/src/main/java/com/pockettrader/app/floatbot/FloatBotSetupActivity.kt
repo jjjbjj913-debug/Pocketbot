@@ -77,8 +77,7 @@ class FloatBotSetupActivity : Activity() {
 
         col.addView(TextView(this).apply {
             text = "\nFirst run: tap Connect and allow the permissions it asks for (draw over other apps, " +
-                "notifications, battery). Existing Price, Buy, Sell and Close selectors are retained. " +
-                "Use Teach to set Volume, Stop Loss, an open-position row and its floating Profit field. " +
+                "notifications, battery). After you tap Start, FloatBot automatically scans the visible MT5 page for price, Buy, Sell, Volume, Stop Loss, open positions, floating Profit and Close controls. Keep the trade panel and positions panel visible. " +
                 "Race AI is DEMO-only, uses 1-minute candles and 0.01 lot size, allows one open position, " +
                 "and requests a close when floating profit is above 0.00."
             textSize = 13f
