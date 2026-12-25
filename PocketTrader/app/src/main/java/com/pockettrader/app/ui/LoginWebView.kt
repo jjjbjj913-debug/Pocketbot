@@ -65,6 +65,23 @@ private const val DEMO_URL = "https://pocketoption.com/en/cabinet/demo-quick-hig
 private const val REAL_URL = "https://pocketoption.com/en/cabinet/quick-high-low/"
 private const val MT5_URL = "https://mt5-demo-web.deriv.com/terminal/chart"
 
+
+private const val MT5_INSPECT_JS = """
+(function(){
+  if (window.__ptMt5Inspect) return; window.__ptMt5Inspect = true;
+  function report(){
+    try {
+      var text = (document.body && document.body.innerText) ? document.body.innerText : "";
+      if (window.PTBridge && window.PTBridge.onMt5Text) {
+        window.PTBridge.onMt5Text(text.slice(0, 6000));
+      }
+    } catch(e) {}
+  }
+  report();
+  window.__ptMt5InspectTimer = setInterval(report, 2000);
+})();
+"""
+
 @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
 @Composable
 fun LoginWebViewScreen(
@@ -75,7 +92,7 @@ fun LoginWebViewScreen(
 ) {
     var demoOk by remember { mutableStateOf(false) }
     var realOk by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf("Sign in below. Then open Demo and/or Real so the app can capture each session.") }
+    var status by remember { mutableStateOf("Sign in below. Then open Demo and/or Real so the app can capture each session.") }\n    var mt5Text by remember { mutableStateOf("") }
     var webView by remember { mutableStateOf<WebView?>(null) }
     val main = remember { Handler(Looper.getMainLooper()) }
 
@@ -114,7 +131,7 @@ fun LoginWebViewScreen(
                 val ua = settings.userAgentString
                 addJavascriptInterface(object {
                     @JavascriptInterface
-                    fun onAuth(frame: String, url: String) {
+                    @JavascriptInterface\n                    fun onMt5Text(text: String) {\n                        main.post { mt5Text = text }\n                    }\n                    @JavascriptInterface\n                    fun onAuth(frame: String, url: String) {
                         if (!SsidParser.looksLikeUsableAuth(frame)) return
                         val info = try { SsidParser.parse(frame, url, ua) } catch (e: Exception) { return }
                         main.post {
