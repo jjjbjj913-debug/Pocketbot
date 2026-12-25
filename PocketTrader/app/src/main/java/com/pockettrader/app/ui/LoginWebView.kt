@@ -111,6 +111,10 @@ fun LoginWebViewScreen(
                 OutlinedButton(onClick = { onPlatformChange(PlatformMode.MT5) }, enabled = !isMt5) { Text("MT5") }
             }
             Text(status)
+            if (isMt5) {
+                Text(if (mt5Text.isBlank()) "MT5 inspection: waiting for readable terminal text…" else "MT5 inspection: ${mt5Text.length} readable characters detected", fontSize = 11.sp)
+                if (mt5Text.isNotBlank()) Text(mt5Text.lines().take(5).joinToString(" · ").take(500), fontSize = 10.sp)
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AssistChip(onClick = {}, label = { Text(if (demoOk) "Demo captured ✓" else "Demo: not yet") })
                 AssistChip(onClick = {}, label = { Text(if (realOk) "Real captured ✓" else "Real: not yet") })
@@ -155,6 +159,10 @@ fun LoginWebViewScreen(
                     override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
                         // Fallback for old WebView versions: inject as early as possible.
                         if (!docStart) view.evaluateJavascript(HOOK_JS, null)
+                        mt5Text = ""
+                    }
+                    override fun onPageFinished(view: WebView, url: String?) {
+                        if (isMt5) view.evaluateJavascript(MT5_INSPECT_JS, null)
                     }
                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = false
                 }
