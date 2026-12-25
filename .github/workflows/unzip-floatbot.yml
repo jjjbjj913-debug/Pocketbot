@@ -1,0 +1,48 @@
+name: Extract floatbot source
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'floatbot.zip'
+      - '.github/workflows/unzip-floatbot.yml'
+permissions:
+  contents: write
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Validate and extract source archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s floatbot.zip
+          unzip -Z1 floatbot.zip > /tmp/zip-files.txt
+          if grep -Eq '(^/|(^|/)\.\.(/|$))' /tmp/zip-files.txt; then
+            echo "Unsafe path detected in archive" >&2
+            exit 1
+          fi
+          mkdir -p floatbot-source
+          unzip -oq floatbot.zip -d floatbot-source
+          echo "Extracted files:"
+          find floatbot-source -maxdepth 5 -type f | sort | head -200
+      - name: Publish extracted files on a separate branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -C floatbot-extracted
+          git add floatbot-source
+          if git diff --cached --quiet; then
+            echo "No extracted source changes."
+            exit 0
+          fi
+          git commit -m "Extract floatbot source archive"
+          git push --force-with-lease origin floatbot-extracted
