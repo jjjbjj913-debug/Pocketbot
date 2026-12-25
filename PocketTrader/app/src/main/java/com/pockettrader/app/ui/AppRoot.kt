@@ -92,6 +92,10 @@ fun AppRoot(engine: TradingEngine) {
     LaunchedEffect(platformMode) {
         if (platformMode == PlatformMode.MT5) engine.disconnect()
     }
+    LaunchedEffect(platformMode, showWebLogin) {
+        com.pockettrader.app.PipController.mt5TerminalVisible =
+            platformMode == PlatformMode.MT5 && showWebLogin
+    }
 
     if (showWebLogin) {
         LoginWebViewScreen(
