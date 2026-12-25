@@ -23,7 +23,8 @@
             // Keep a small rolling in-memory buffer. Never persist frames or credentials.
             if (data.length <= 65536) {
               var q = window.__pocketMarketFrames;
-              var seq = ++window.__pocketMarketStats.sequence;\n              q.push({ seq: seq, at: Date.now(), data: data });
+              var seq = ++window.__pocketMarketStats.sequence;
+              q.push({ seq: seq, at: Date.now(), data: data });
               if (q.length > 160) q.splice(0, q.length - 160);
             }
           } catch (_) {}
