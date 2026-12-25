@@ -59,9 +59,9 @@ private const val HOOK_JS = """
 })();
 """
 
-private const val LOGIN_URL = "https://pocketoption.com/en/login/"
-private const val DEMO_URL = "https://pocketoption.com/en/cabinet/demo-quick-high-low/"
-private const val REAL_URL = "https://pocketoption.com/en/cabinet/quick-high-low/"
+private const val LOGIN_URL = "https://mt5-demo-web.deriv.com/terminal/chart"
+private const val DEMO_URL = "https://mt5-demo-web.deriv.com/terminal/chart"
+private const val REAL_URL = "https://mt5-demo-web.deriv.com/terminal/chart"
 
 @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
 @Composable
