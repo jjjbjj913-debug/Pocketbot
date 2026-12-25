@@ -260,10 +260,15 @@
     teach:function(n){teachName=n||"";},
     start:function(){
       if(timer)return;
-      if(!/demo/i.test(demoServer)){say("Race AI locked. Connect to Deriv-Demo first.");return;}
-      if(!find("price")||!find("buy")||!find("sell")||!find("close")){say("Teach Price, Buy, Sell and Close first.");return;}
+      if(!/demo/i.test(demoServer)){say("Trading locked. Connect to Deriv-Demo first.");return;}
+      discoverSelectors();
+      var required=["price","buy","sell","close"].filter(function(n){return !find(n);});
+      if(required.length){
+        say("MT5 auto-scan could not identify: "+required.join(", ")+". Keep the chart and Trade/Positions panel visible, then press Start again. No teaching is required.");
+        return;
+      }
       timer=setInterval(tick,CFG.pollMs);
-      say("Random learning mode started · DEMO only · 1-minute candles · one open position · 0.01 lot");
+      say("Automatic MT5 discovery complete. Random learning mode started · DEMO only · 0.01 lot");
     },
     stop:function(){if(timer){clearInterval(timer);timer=null;}say("Race AI stopped. Existing position left unchanged.");}
   };
