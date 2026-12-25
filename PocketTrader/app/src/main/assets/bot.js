@@ -5,7 +5,7 @@
   var S = {};
   try { S = JSON.parse(FloatBot.getSelectors() || "{}"); } catch (_) {}
   var CFG = { pollMs: 1000, candleMs: 60000, maxCandles: 600, cooldownMs: 5000, lot: "0.01", slMultiple: 1.5 };
-  var bars = [], forming = null, timer = null, teachName = "", demoServer = "";
+  var bars = [], forming = null, timer = null, teachName = "", demoServer = localStorage.getItem("floatbot.demoServer") || "";
   var lastEntry = 0, pending = null, active = null, wasOpen = false, lastProfit = null;
 
   function say(s) { try { FloatBot.status(String(s)); } catch (_) {} }
@@ -182,7 +182,7 @@
     say("Saved "+teachName+". Tap Teach for the next field."); teachName="";
   },true);
   function autologin(login,password,server) {
-    demoServer=String(server||"");
+    demoServer=String(server||""); try { localStorage.setItem("floatbot.demoServer",demoServer); } catch (_) {}
     var tries=0, timer=setInterval(function(){
       tries++;
       var inputs=Array.prototype.filter.call(document.querySelectorAll("input"),shown);
