@@ -293,14 +293,20 @@ class OverlayService : Service() {
                         for (element in line.elements) {
                             val number = element.text.replace(",", "").trim()
                             if (!Regex("""^\d{1,8}\.\d{1,8}$""").matches(number)) continue
+                            // Ignore zero/quote placeholders and numbers in the upper
+                            // trade-ticket strip (SELL/BUY buttons commonly show 0.000).
+                            val numericPrice = number.toDoubleOrNull() ?: continue
+                            if (!numericPrice.isFinite() || numericPrice <= 0.0) continue
                             val rect = element.boundingBox ?: continue
                             if (rect.centerX() < bitmap.width * 0.68f) continue
-                            // Keep only plausible chart labels; exclude tiny OCR fragments.
+                            if (rect.centerY() < bitmap.height * 0.25f) continue
+                            // Expand around the digits so the red live-price badge is
+                            // included even when OCR returns a tight text bounding box.
                             if (rect.width() < 18 || rect.height() < 8) continue
-                            val x1 = (rect.left - 12).coerceAtLeast(0)
-                            val x2 = (rect.right + 12).coerceAtMost(bitmap.width)
-                            val y1 = (rect.top - 8).coerceAtLeast(0)
-                            val y2 = (rect.bottom + 8).coerceAtMost(bitmap.height)
+                            val x1 = (rect.left - 34).coerceAtLeast(0)
+                            val x2 = (rect.right + 34).coerceAtMost(bitmap.width)
+                            val y1 = (rect.top - 16).coerceAtLeast(0)
+                            val y2 = (rect.bottom + 16).coerceAtMost(bitmap.height)
                             var redPixels = 0
                             var samples = 0
                             for (y in y1 until y2 step 2) {
@@ -314,20 +320,17 @@ class OverlayService : Service() {
                                 }
                             }
                             val redScore = if (samples == 0) 0 else redPixels * 1000 / samples
-                            // Rightmost chart number is the fallback when the MT5 badge
-                            // is not red in the captured frame (or OCR clips its fill).
-                            val rightScore = (rect.centerX() * 1000 / bitmap.width).coerceAtMost(999)
-                            val candidateScore = redScore * 2 + rightScore
-                            if (fallback == null || candidateScore > fallback!!.second) {
-                                fallback = number to candidateScore
-                            }
-                            if (redScore >= 20 && (best == null || candidateScore > best!!.second)) {
+                            // Never use a plain rightmost axis tick as a live quote.
+                            // A valid candidate must overlap the red horizontal price badge.
+                            val candidateScore = redScore * 1000 +
+                                (rect.centerX() * 1000 / bitmap.width).coerceAtMost(999)
+                            if (redScore >= 8 && (best == null || candidateScore > best!!.second)) {
                                 best = number to candidateScore
                             }
                         }
                     }
                 }
-                val candidate = best ?: fallback
+                val candidate = best
                 if (candidate != null) {
                     js("window.__fb && window.__fb.setOcrPrice(" + JSONObject.quote(candidate.first) + ")")
                     setStatus(if (best != null) {
@@ -336,7 +339,7 @@ class OverlayService : Service() {
                         "Chart price candidate read by OCR: " + candidate.first
                     })
                 } else {
-                    setStatus("OCR running: no numeric price read. Keep MT5 chart visible.")
+                    setStatus("OCR: waiting for the red live-price badge. Keep chart visible.")
                 }
             }
             .addOnCompleteListener {
