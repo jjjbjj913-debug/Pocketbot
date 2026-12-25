@@ -1,7 +1,7 @@
 name: Build PocketTrader APK
 on:
   push:
-    branches: [fix/demo-build]
+    branches: [fix/demo-build, mt5-url-only]
     paths:
       - 'PocketTrader/**'
       - '.github/workflows/android-apk.yml'
