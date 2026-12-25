@@ -1,5 +1,5 @@
-// Random-learning port for the floating Deriv MT5 terminal.
-// Uses closed 1-minute candles, candle-bend/momentum scoring and persistent Q-learning.
+// Race AI port for the floating Deriv MT5 terminal.
+// Mirrors the native candle-bend/momentum filter, contextual Q-learning and demo-only execution.
 (function () {
   if (window.__fb) return;
   var S = {};
@@ -182,24 +182,31 @@
     return false;
   }
   function candidate() {
-    if (bars.length < 5) return null;
-    var x = bars.slice(-5), prior = x.slice(0,4), last = x[4];
-    var move = prior.reduce(function(s,c){return s+c.close-c.open;},0);
-    var avg = prior.reduce(function(s,c){return s+Math.max(c.high-c.low,1e-9);},0)/4;
-    var range = Math.max(last.high-last.low,1e-9), body = last.close-last.open;
+    var x = bars.slice(-5);
+    if (x.length < 4) return null;
+    var prior = x.slice(0,-1), last = x[x.length-1];
+    var priorMove = prior.reduce(function(s,c){return s+c.close-c.open;},0);
+    var priorRange = prior.reduce(function(s,c){return s+Math.max(c.high-c.low,1e-9);},0)/prior.length;
+    var lastRange = Math.max(last.high-last.low,1e-9);
+    var body = last.close-last.open;
     var upper = last.high-Math.max(last.open,last.close);
     var lower = Math.min(last.open,last.close)-last.low;
-    var trend = move >= 0 ? 1 : -1;
-    var counter = trend > 0 ? body < 0 : body > 0;
-    var bend = Math.max(0,Math.min(1,(trend > 0 ? lower : upper)/range));
-    var momentum = Math.max(-2,Math.min(2,move/Math.max(avg*4,1e-9)));
-    var turning = counter && bend >= 0.30;
-    // Every completed candle creates a learning state, even without a directional signal.
+    var trend = priorMove >= 0 ? 1 : -1;
+    var counterBody = trend > 0 ? body < 0 : body > 0;
+    var rejectionWick = trend > 0 ? lower : upper;
+    var bend = Math.max(0,Math.min(1,rejectionWick/lastRange));
+    var momentum = Math.max(-2,Math.min(2,priorMove/Math.max(priorRange*prior.length,1e-9)));
+    var turning = counterBody && bend >= 0.30;
+    // Match the native Race AI: only trade a defined bend reversal or clear momentum.
+    var intended = turning ? (trend > 0 ? "SELL" : "BUY")
+      : momentum > 0.08 ? "BUY" : momentum < -0.08 ? "SELL" : null;
+    if (!intended) return null;
     return {
       bend:Math.min(9,Math.floor(bend*10)),
       mom:Math.min(7,Math.floor(Math.abs(momentum)*4)),
       strength:Math.max(0,Math.min(100,Math.floor(Math.abs(momentum)*35+bend*45))),
-      score:Math.abs(momentum)+bend*1.5
+      score:Math.abs(momentum)+bend*1.5,
+      intended:intended
     };
   }
   function key(state,dir,strength) {
@@ -209,23 +216,24 @@
     var q=Number(localStorage.getItem(k+".q")||0), n=Number(localStorage.getItem(k+".n")||0);
     return {q:isFinite(q)?q:0,n:isFinite(n)?n:0};
   }
-  function learn(k,win) {
-    if (!k) return;
-    var e=estimate(k), q=e.q+0.15*((win?1:-1)-e.q);
-    localStorage.setItem(k+".q",String(q)); localStorage.setItem(k+".n",String(e.n+1));
-    say("Race AI learned "+(win?"WIN":"LOSS")+" · Q "+q.toFixed(2)+" · "+(e.n+1)+" samples");
+  function learn(k,reward) {
+    if (!k || (reward !== 1 && reward !== -1)) return;
+    var e=estimate(k), q=e.q+0.15*(reward-e.q);
+    localStorage.setItem(k+".q",String(q));
+    localStorage.setItem(k+".n",String(e.n+1));
+    say("Race AI learned "+(reward>0?"PROFIT":"LOSS")+" · Q "+q.toFixed(2)+" · "+(e.n+1)+" samples");
   }
   function choose(c) {
     var state="RACE_BEND_"+c.bend+"_MOM_"+c.mom;
     var bk=key(state,"BUY",c.strength), sk=key(state,"SELL",c.strength);
-    var b=estimate(bk), s=estimate(sk), n=b.n+s.n;
-    // Random exploration first; after experience, retain exploration while preferring
-    // the direction with the better learned reward for this candle context.
-    var explore=(b.n<10 || s.n<10) ? 1.0 : 0.25;
+    var b=estimate(bk), s=estimate(sk), total=b.n+s.n;
+    // Same Race AI exploration schedule as the native learner: explore early,
+    // then increasingly prefer the direction with the stronger observed reward.
+    var explore=total<10 ? 0.30 : 0.12;
     var dir=(Math.random()<explore||b.q===s.q)
       ? (Math.random()<0.5?"BUY":"SELL")
       : (b.q>s.q?"BUY":"SELL");
-    return {dir:dir,key:dir==="BUY"?bk:sk,b:b,s:s,bend:c.bend,mom:c.mom};
+    return {dir:dir,key:dir==="BUY"?bk:sk,b:b,s:s,bend:c.bend,mom:c.mom,intended:c.intended};
   }
   function stopLoss(p,dir) {
     var a=bars.slice(-5), avg=a.reduce(function(s,c){return s+c.high-c.low;},0)/a.length;
@@ -240,12 +248,23 @@
       if (p!==null) lastProfit=p;
       if (!active && pending) { active=pending; pending=null; say("MT5 position confirmed · "+active.dir+" · 0.01 lot"); }
       if (p!==null && p>0 && !(active&&active.closing)) {
-        if (clickName("close")) { if(active) active.closing=true; say("Close requested · floating profit "+p.toFixed(2)); }
+        if (clickName("close")) {
+          if(active) { active.closing=true; active.profitExit=true; active.exitProfit=p; }
+          say("Close requested · positive floating profit "+p.toFixed(2)+" · Race AI will learn after MT5 confirms closure");
+        }
       }
       return true;
     }
     if (wasOpen) {
-      if(active&&active.key) learn(active.key,lastProfit!==null&&lastProfit>0);
+      if (active && active.key) {
+        if (active.profitExit === true && Number(active.exitProfit) > 0) {
+          learn(active.key,1);
+        } else if (lastProfit !== null && lastProfit < 0) {
+          learn(active.key,-1);
+        } else {
+          say("Position closed · result not confirmed; Race AI skipped this sample");
+        }
+      }
       wasOpen=false; active=null; lastProfit=null;
       say("Position closed · Race AI resuming scan");
     }
@@ -263,7 +282,7 @@
     if (!find("volume")||!find("sl")) { say("Order controls not detected safely. Open New Order and keep Volume and Stop Loss visible."); return; }
     if (!find("position")||!find("profit")||!find("close")) { say("Waiting for Trade/Positions controls before enabling an order."); return; }
     var c=candidate();
-    if(!c) { say("Random-learning mode scanning for next closed candle"); return; }
+    if(!c) { say("Race AI scanning · waiting for a clear momentum or candle-bend setup"); return; }
     var d=choose(c), sl=stopLoss(p,d.dir);
     if(!sl) return;
     if(!setVal(find("volume"),CFG.lot)) { say("Cannot set 0.01 lot. Check Volume selector."); return; }
