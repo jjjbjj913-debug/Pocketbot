@@ -111,7 +111,7 @@
     return true;
   }
   var ocrPrice = null, ocrPriceAt = 0;
-  var marketPrice = null, marketPriceAt = 0, marketFrameCursor = 0, marketFramesSeen = 0;
+  var marketPrice = null, marketPriceAt = 0, marketLastSequence = 0, marketFramesSeen = 0;
   function inspectMarketValue(value, depth) {
     if (!value || depth > 8) return;
     if (Array.isArray(value)) { value.slice(0, 300).forEach(function(x){inspectMarketValue(x,depth+1);}); return; }
@@ -134,16 +134,15 @@
   function consumeMarketFrames() {
     try {
       var q = window.__pocketMarketFrames || [];
-      while (marketFrameCursor < q.length) {
-        var frame = q[marketFrameCursor++];
-        if (!frame || typeof frame.data !== "string") continue;
+      for (var i=0; i<q.length; i++) {
+        var frame = q[i];
+        if (!frame || typeof frame.data !== "string" || Number(frame.seq||0) <= marketLastSequence) continue;
+        marketLastSequence = Number(frame.seq||marketLastSequence);
         marketFramesSeen++;
         var raw = frame.data;
         if (!/tick|quote|price|bid|ask|candle|ohlc|market/i.test(raw)) continue;
         try { inspectMarketValue(JSON.parse(raw),0); } catch (_) {}
       }
-      // Queue is rolling; reset cursor safely after it wraps.
-      if (marketFrameCursor > q.length) marketFrameCursor = q.length;
     } catch (_) {}
   }
   function priceNow() {
@@ -322,7 +321,7 @@
       if(!/demo/i.test(demoServer)){say("Trading locked. Connect to Deriv-Demo first.");return;}
       discoverSelectors();
       var missing=discoverSelectors();
-      marketFrameCursor = 0;
+      marketLastSequence = 0;
       timer=setInterval(tick,CFG.pollMs);
       var tap = window.__pocketMarketStats;
       var tapText = tap ? "Pre-render WebSocket observer active." : "Pre-render observer not detected; OCR fallback active.";
