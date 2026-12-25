@@ -44,7 +44,6 @@ class OverlayService : Service() {
         private const val CHANNEL_ID = "floatbot"
         private const val NOTIF_ID = 1
         private const val TERMINAL_URL = "https://mt5-demo-web.deriv.com/terminal/chart"
-        private val TEACH_ORDER = listOf("", "volume", "sl", "position", "profit")
     }
 
     private val ui = Handler(Looper.getMainLooper())
@@ -56,12 +55,10 @@ class OverlayService : Service() {
     private var web: WebView? = null
     private lateinit var statusTv: TextView
     private lateinit var botBtn: TextView
-    private lateinit var teachBtn: TextView
     private lateinit var focusBtn: TextView
     private var wakeLock: PowerManager.WakeLock? = null
 
     private var botRunning = false
-    private var teachIdx = 0
     private var minimized = false
     private var savedW = 0
     private var savedH = 0
@@ -166,10 +163,9 @@ class OverlayService : Service() {
         // ---- row 2: bot controls ----
         val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         botBtn = smallBtn("▶ Start") { toggleBot() }
-        teachBtn = smallBtn("Teach: –") { cycleTeach() }
         focusBtn = smallBtn("⌨ off") { toggleFocusable(container) }
         val loginBtn = smallBtn("Login") { doLogin() }
-        listOf(botBtn, teachBtn, focusBtn, loginBtn).forEach { row2.addView(it) }
+        listOf(botBtn, focusBtn, loginBtn).forEach { row2.addView(it) }
         container.addView(row2)
 
         statusTv = TextView(this).apply {
@@ -248,113 +244,4 @@ class OverlayService : Service() {
         js(if (botRunning) "window.__fb && window.__fb.start()" else "window.__fb && window.__fb.stop()")
     }
 
-    private fun cycleTeach() {
-        teachIdx = (teachIdx + 1) % TEACH_ORDER.size
-        val name = TEACH_ORDER[teachIdx]
-        teachBtn.text = if (name.isEmpty()) "Teach: –" else "Teach: $name"
-        if (name.isNotEmpty()) setStatus("Now tap the '$name' element in the terminal")
-        js("window.__fb && window.__fb.teach(${JSONObject.quote(name)})")
-    }
 
-    private fun toggleFocusable(container: View) {
-        focusable = !focusable
-        params.flags = if (focusable) {
-            params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
-        } else {
-            params.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-        }
-        focusBtn.text = if (focusable) "⌨ on" else "⌨ off"
-        wm.updateViewLayout(container, params)
-        if (focusable) setStatus("Keyboard on. Other apps can't type until you turn it off.")
-    }
-
-    private fun toggleMinimize(container: View) {
-        if (!minimized) {
-            savedW = params.width
-            savedH = params.height
-            params.width = dp(260)
-            params.height = dp(170)
-        } else {
-            params.width = savedW
-            params.height = savedH
-        }
-        minimized = !minimized
-        wm.updateViewLayout(container, params)
-    }
-
-    private fun doLogin() {
-        if (!store.hasCredentials()) {
-            setStatus("No saved credentials. Open the app and save them.")
-            return
-        }
-        val call = "window.__fb && window.__fb.autologin(" +
-            "${JSONObject.quote(store.login())}," +
-            "${JSONObject.quote(store.password())}," +
-            "${JSONObject.quote(store.server())})"
-        js(call)
-        setStatus("Logging in…")
-    }
-
-    private fun injectBotScript(view: WebView) {
-        val script = assets.open("bot.js").bufferedReader().use { it.readText() }
-        view.evaluateJavascript(script, null)
-    }
-
-    private fun js(code: String) {
-        web?.evaluateJavascript(code, null)
-    }
-
-    private fun setStatus(msg: String) {
-        ui.post { if (::statusTv.isInitialized) statusTv.text = msg }
-    }
-
-    // ---------- bridge used by bot.js ----------
-    inner class Bridge {
-        @JavascriptInterface
-        fun getSelectors(): String {
-            val o = JSONObject()
-            for ((k, v) in selPrefs.all) o.put(k, v.toString())
-            return o.toString()
-        }
-
-        @JavascriptInterface
-        fun saveSelector(name: String, selector: String) {
-            selPrefs.edit().putString(name, selector).apply()
-        }
-
-        @JavascriptInterface
-        fun status(msg: String) = setStatus(msg)
-
-        @JavascriptInterface
-        fun teachDone() {
-            ui.post {
-                teachBtn.text = "Teach: next"
-            }
-        }
-    }
-
-    // ---------- helpers ----------
-    private fun smallBtn(label: String, onClick: () -> Unit): TextView = TextView(this).apply {
-        text = label
-        setTextColor(Color.WHITE)
-        textSize = 13f
-        setBackgroundColor(Color.parseColor("#2C3D57"))
-        gravity = Gravity.CENTER
-        setPadding(dp(10), dp(8), dp(10), dp(8))
-        layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
-        setOnClickListener { onClick() }
-    }
-
-    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-
-    override fun onDestroy() {
-        try { root?.let { wm.removeView(it) } } catch (_: Exception) {}
-        web?.destroy()
-        web = null
-        root = null
-        wakeLock?.let { if (it.isHeld) it.release() }
-        super.onDestroy()
-    }
-}
