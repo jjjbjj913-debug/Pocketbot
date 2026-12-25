@@ -44,7 +44,7 @@ class OverlayService : Service() {
         private const val CHANNEL_ID = "floatbot"
         private const val NOTIF_ID = 1
         private const val TERMINAL_URL = "https://mt5-demo-web.deriv.com/terminal/chart"
-        private val TEACH_ORDER = listOf("", "price", "buy", "sell", "close")
+        private val TEACH_ORDER = listOf("", "volume", "sl", "position", "profit")
     }
 
     private val ui = Handler(Looper.getMainLooper())
@@ -328,8 +328,7 @@ class OverlayService : Service() {
         @JavascriptInterface
         fun teachDone() {
             ui.post {
-                teachIdx = 0
-                teachBtn.text = "Teach: –"
+                teachBtn.text = "Teach: next"
             }
         }
     }
