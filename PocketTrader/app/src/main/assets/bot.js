@@ -275,10 +275,16 @@
   }
   function tick() {
     var p=priceNow();
-    if(p===null) { var missing=discoverSelectors(); say("Price unavailable. Auto-scanning MT5 controls"+(missing.length?": "+missing.join(", "):"")+"."); return; }
+    if(p===null) {
+      var missing=discoverSelectors(), ws=window.__pocketMarketStats;
+      var wsInfo=ws ? " · WS "+ws.textFrames+" text / "+ws.binaryFrames+" binary frames" : " · WS observer unavailable";
+      say("Price unavailable. Auto-scanning MT5 controls"+(missing.length?": "+missing.join(", "):"")+wsInfo+".");
+      return;
+    }
+    var fromWs = marketPrice !== null && Date.now()-marketPriceAt < 3500;
     var closed=candleTick(p,Date.now());
     if(managePosition()||pending) return;
-    if(closed) { say("Race AI · "+bars.length+" closed 1-minute candles · "+p); trade(p); }
+    if(closed) { say("Race AI · "+bars.length+" closed 1-minute candles · "+(fromWs?"pre-render WS":"OCR/DOM fallback")+" · "+p); trade(p); }
   }
   function path(el) {
     var a=[];
