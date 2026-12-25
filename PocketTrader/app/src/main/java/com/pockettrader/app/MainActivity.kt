@@ -1,9 +1,9 @@
 package com.pockettrader.app
 
 import android.Manifest
+import android.app.PictureInPictureParams
 import android.os.Build
 import android.os.Bundle
-import android.app.PictureInPictureParams
 import android.util.Rational
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -17,13 +17,47 @@ import com.pockettrader.app.ui.AppRoot
 import com.pockettrader.app.ui.UpdateChecker
 
 object PipController {
+    @Volatile private var activity: MainActivity? = null
+
     @Volatile var mt5TerminalVisible: Boolean = false
+        set(value) {
+            field = value
+            activity?.updatePipParams(value)
+        }
+
+    fun attach(host: MainActivity) {
+        activity = host
+        host.updatePipParams(mt5TerminalVisible)
+    }
+
+    fun detach(host: MainActivity) {
+        if (activity === host) activity = null
+    }
 }
 
 class MainActivity : ComponentActivity() {
+    fun updatePipParams(enabled: Boolean) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+
+        val builder = PictureInPictureParams.Builder()
+            .setAspectRatio(Rational(16, 9))
+
+        // Android 12+ must be told ahead of time that the activity may
+        // automatically enter PiP when the user switches away from it.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setAutoEnterEnabled(enabled)
+        }
+
+        setPictureInPictureParams(builder.build())
+    }
+
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && PipController.mt5TerminalVisible) {
+        // Compatibility fallback for Android 8–11. Android 12+ uses the
+        // auto-enter flag set while the MT5 terminal is visible.
+        if (Build.VERSION.SDK_INT in Build.VERSION_CODES.O until Build.VERSION_CODES.S &&
+            PipController.mt5TerminalVisible
+        ) {
             val params = PictureInPictureParams.Builder()
                 .setAspectRatio(Rational(16, 9))
                 .build()
@@ -33,6 +67,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        PipController.attach(this)
         if (Build.VERSION.SDK_INT >= 33) {
             registerForActivityResult(ActivityResultContracts.RequestPermission()) {}.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
@@ -61,5 +96,10 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onDestroy() {
+        PipController.detach(this)
+        super.onDestroy()
     }
 }
