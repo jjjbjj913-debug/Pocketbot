@@ -110,10 +110,12 @@
     if (!click(e)) { say("Missing visible " + n + " selector. Teach it again."); return false; }
     return true;
   }
+  var ocrPrice = null, ocrPriceAt = 0;
   function priceNow() {
+    if (ocrPrice !== null && Date.now() - ocrPriceAt < 3500) return ocrPrice;
     var e = find("price");
     if (!shown(e)) return null;
-    var n = parseFloat(val(e).replace(/,/g, "").replace(/[^0-9.\-]/g, ""));
+    var n = parseFloat(val(e).replace(/,/g, "").replace(/[^0-9.\\-]/g, ""));
     return isFinite(n) ? n : null;
   }
   function profitNow() {
@@ -274,6 +276,8 @@
     },500);
   }
   window.__fb={
+    setOcrPrice:function(v){var n=Number(v);if(isFinite(n)&&n>0){ocrPrice=n;ocrPriceAt=Date.now();}},
+
     autologin:autologin,
     teach:function(n){teachName=n||"";},
     start:function(){
