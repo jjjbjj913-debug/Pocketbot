@@ -29,42 +29,63 @@
     return null;
   }
   function discoverSelectors() {
-    var all=Array.prototype.slice.call(document.querySelectorAll("button,[role=button],input[type=button],input[type=submit],input,select,[contenteditable=true],table tr,tbody tr,td,span,div"));
+    var all=Array.prototype.slice.call(document.querySelectorAll("button,[role=button],[onclick],a,[tabindex],input,select,[contenteditable=true],table tr,tbody tr,td,span,div,svg"));
     function valid(k) { var e=find(k); return shown(e); }
-    var btns=Array.prototype.slice.call(document.querySelectorAll("button,[role=button],input[type=button],input[type=submit]"));
-    var mappings=[
-      ["buy",/^(buy|buy market|long)(\b|$)/i],
-      ["sell",/^(sell|sell market|short)(\b|$)/i],
-      ["close",/^(close|close position|close all|x)(\b|$)/i]
-    ];
-    mappings.forEach(function(m){if(!valid(m[0])) remember(m[0],firstVisible(btns,function(e){return m[1].test(labelOf(e));}));});
+    function textMatch(re) {
+      var hit=firstVisible(all,function(e){
+        var t=labelOf(e);
+        return re.test(t) && (!e.children.length || /^(buy|sell|close)/i.test(t));
+      });
+      if(!hit) return null;
+      var p=hit;
+      for(var n=0;n<4&&p&&!/^(BUTTON|A|INPUT)$/.test(p.tagName)&&!p.getAttribute("role")&&!p.hasAttribute("onclick");n++) p=p.parentElement;
+      return p||hit;
+    }
+    if(!valid("buy")) remember("buy",textMatch(/buy\\s+by\\s+market|^buy(?:\\s+market)?(?:\\b|$)/i));
+    if(!valid("sell")) remember("sell",textMatch(/sell\\s+by\\s+market|^sell(?:\\s+market)?(?:\\b|$)/i));
+    if(!valid("close")) remember("close",textMatch(/^close(?:\\s+(?:position|by market|all))?(?:\\b|$)|^×$/i));
     var fields=Array.prototype.slice.call(document.querySelectorAll("input,select,[role=spinbutton],[contenteditable=true]"));
     function fieldMatch(re) {
       return firstVisible(fields,function(e){
-        var t=labelOf(e), lab=e.id?document.querySelector('label[for="'+e.id.replace(/"/g,'\\"')+'"]'):null;
+        var t=labelOf(e), lab=e.id?document.querySelector('label[for="'+e.id.replace(/"/g,'\\\"')+'"]'):null;
         return re.test(t+" "+(lab?labelOf(lab):""));
       });
     }
-    if(!valid("volume")) remember("volume",fieldMatch(/\b(volume|lot size|lots)\b/i));
-    if(!valid("sl")) remember("sl",fieldMatch(/\b(stop.?loss|s\s*[/_-]?\\s*l)\b/i));
+    if(!valid("volume")) remember("volume",fieldMatch(/\\b(volume|lot size|lots)\\b/i));
+    if(!valid("sl")) remember("sl",fieldMatch(/\\b(stop.?loss|stop loss)\\b/i));
     if(!valid("price")) {
       var priceEl=firstVisible(all,function(e){
-        if(e.children.length>3) return false;
+        if(e.children.length>2) return false;
         var t=[e.getAttribute("aria-label"),e.getAttribute("title"),e.getAttribute("data-testid")].filter(Boolean).join(" ");
-        return /\b(bid|ask|current price|market price|quote price)\b/i.test(t);
+        return /\\b(bid|ask|current price|market price|quote price)\\b/i.test(t);
       });
+      if(!priceEl) {
+        var nums=all.filter(function(e){
+          if(!shown(e)||e.children.length||e.closest("button,a,input,table")) return false;
+          var t=val(e).replace(/,/g,"");
+          if(!/^\\d{1,8}\\.\\d{1,8}$/.test(t)) return false;
+          var r=e.getBoundingClientRect(), cs=window.getComputedStyle?window.getComputedStyle(e):null;
+          return r.width>0&&r.height>0&&r.right>window.innerWidth*0.55&&cs&&cs.color!=="rgb(128, 128, 128)";
+        });
+        nums.sort(function(a,b){
+          var ar=a.getBoundingClientRect(),br=b.getBoundingClientRect();
+          return (parseFloat(window.getComputedStyle(b).fontSize)||0)-(parseFloat(window.getComputedStyle(a).fontSize)||0) || br.right-ar.right;
+        });
+        priceEl=nums[0]||null;
+      }
       if(priceEl) remember("price",priceEl);
     }
-    var tables=Array.prototype.slice.call(document.querySelectorAll("table"));
-    if(!valid("position") || !valid("profit")) {
-      for(var ti=0;ti<tables.length;ti++){
-        var table=tables[ti], heads=Array.prototype.slice.call(table.querySelectorAll("thead th,thead td"));
-        var hi=heads.findIndex(function(h){return /\b(profit|p\/l)\b/i.test(labelOf(h));});
-        var rows=Array.prototype.slice.call(table.querySelectorAll("tbody tr"));
-        var openRow=rows.find(function(r){return shown(r)&&r.children.length>1&&!/no positions|no open trades|no data/i.test(labelOf(r));});
-        if(!valid("position")&&openRow) remember("position",openRow);
-        if(!valid("profit")&&hi>=0&&openRow&&openRow.children[hi]) remember("profit",openRow.children[hi]);
-      }
+    var rows=Array.prototype.slice.call(document.querySelectorAll("tr,[role=row]"));
+    if(!valid("position")) {
+      var row=firstVisible(rows,function(e){
+        var t=labelOf(e);
+        return /\\b(buy|sell)\\b/.test(t)&&/\\b\\d+(?:\\.\\d+)?\\b/.test(t)&&!/history|deal/i.test(t);
+      });
+      if(row) remember("position",row);
+    }
+    if(!valid("profit")) {
+      var profitEl=textMatch(/profit|floating p\\/?l/i);
+      if(profitEl) remember("profit",profitEl);
     }
     return ["price","buy","sell","close","volume","sl","position","profit"].filter(function(k){return !valid(k);});
   }
