@@ -28,6 +28,8 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.google.mlkit.vision.common.InputImage
@@ -209,6 +211,21 @@ class OverlayService : Service() {
             setAcceptThirdPartyCookies(w, true)
         }
         w.addJavascriptInterface(Bridge(), "FloatBot")
+        // Install the WebSocket observer before the terminal's own scripts run.
+        // It only mirrors incoming text frames into a short in-memory queue; it
+        // does not modify, delay, or send anything on the MT5 connection.
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            try {
+                val tap = assets.open("market_tap.js").bufferedReader().use { it.readText() }
+                WebViewCompat.addDocumentStartJavaScript(
+                    w, tap, setOf("https://mt5-demo-web.deriv.com")
+                )
+            } catch (e: Exception) {
+                setStatus("Market feed observer unavailable: " + (e.message ?: "setup error"))
+            }
+        } else {
+            setStatus("This Android WebView does not support early market-feed observation.")
+        }
         w.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView, url: String) {
                 injectBotScript(view)
