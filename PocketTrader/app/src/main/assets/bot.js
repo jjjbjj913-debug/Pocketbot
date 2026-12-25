@@ -7,6 +7,7 @@
   var CFG = { pollMs: 1000, candleMs: 60000, maxCandles: 600, cooldownMs: 5000, lot: "0.01", slMultiple: 1.5 };
   var bars = [], forming = null, timer = null, teachName = "", demoServer = localStorage.getItem("floatbot.demoServer") || "";
   var lastEntry = 0, pending = null, active = null, wasOpen = false, lastProfit = null;
+  var lastDiscoveryAt = 0;
 
   function say(s) { try { FloatBot.status(String(s)); } catch (_) {} }
   function find(n) { try { return S[n] ? document.querySelector(S[n]) : null; } catch (_) { return null; } }
@@ -295,7 +296,13 @@
   function tick() {
     var p=priceNow();
     if(p===null) {
-      var missing=discoverSelectors(), ws=window.__pocketMarketStats;
+      // Avoid walking the entire MT5 DOM every second while waiting for a quote.
+      var missing=[];
+      if (Date.now()-lastDiscoveryAt >= 5000) {
+        missing=discoverSelectors();
+        lastDiscoveryAt=Date.now();
+      }
+      var ws=window.__pocketMarketStats;
       var wsInfo=ws ? " · WS "+ws.textFrames+" text / "+ws.binaryFrames+" binary frames" : " · WS observer unavailable";
       say("Price unavailable. Auto-scanning MT5 controls"+(missing.length?": "+missing.join(", "):"")+wsInfo+".");
       return;
@@ -338,6 +345,17 @@
   }
   window.__fb={
     setOcrPrice:function(v){var n=Number(v);if(isFinite(n)&&n>0){ocrPrice=n;ocrPriceAt=Date.now();}},
+    needsOcrPrice:function(){
+      consumeMarketFrames();
+      if (marketPrice !== null && Date.now()-marketPriceAt < 3500) return false;
+      if (ocrPrice !== null && Date.now()-ocrPriceAt < 3500) return false;
+      var e=find("price");
+      if (shown(e)) {
+        var n=parseFloat(val(e).replace(/,/g,"").replace(/[^0-9.\\-]/g,""));
+        if (isFinite(n) && n>0) return false;
+      }
+      return true;
+    },
 
     autologin:autologin,
     teach:function(n){teachName=n||"";},
