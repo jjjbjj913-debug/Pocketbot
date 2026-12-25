@@ -10,6 +10,64 @@
 
   function say(s) { try { FloatBot.status(String(s)); } catch (_) {} }
   function find(n) { try { return S[n] ? document.querySelector(S[n]) : null; } catch (_) { return null; } }
+
+  function labelOf(e) {
+    return [e.getAttribute("aria-label"),e.getAttribute("title"),e.getAttribute("placeholder"),
+      e.getAttribute("name"),e.id,e.getAttribute("data-testid"),e.innerText,e.textContent]
+      .filter(Boolean).join(" ").replace(/\\s+/g," ").trim().toLowerCase();
+  }
+  function remember(name,el) {
+    if (!el || !shown(el)) return false;
+    var selector=path(el);
+    if (!selector) return false;
+    try { FloatBot.saveSelector(name,selector); } catch (_) {}
+    S[name]=selector;
+    return true;
+  }
+  function firstVisible(list, test) {
+    for (var i=0;i<list.length;i++) if (shown(list[i]) && test(list[i])) return list[i];
+    return null;
+  }
+  function discoverSelectors() {
+    var all=Array.prototype.slice.call(document.querySelectorAll("button,[role=button],input[type=button],input[type=submit],input,select,[contenteditable=true],table tr,tbody tr,td,span,div"));
+    function valid(k) { var e=find(k); return shown(e); }
+    var btns=Array.prototype.slice.call(document.querySelectorAll("button,[role=button],input[type=button],input[type=submit]"));
+    var mappings=[
+      ["buy",/^(buy|buy market|long)(\\b|$)/i],
+      ["sell",/^(sell|sell market|short)(\\b|$)/i],
+      ["close",/^(close|close position|close all|x)(\\b|$)/i]
+    ];
+    mappings.forEach(function(m){if(!valid(m[0])) remember(m[0],firstVisible(btns,function(e){return m[1].test(labelOf(e));}));});
+    var fields=Array.prototype.slice.call(document.querySelectorAll("input,select,[role=spinbutton],[contenteditable=true]"));
+    function fieldMatch(re) {
+      return firstVisible(fields,function(e){
+        var t=labelOf(e), lab=e.id?document.querySelector('label[for="'+e.id.replace(/"/g,'\\"')+'"]'):null;
+        return re.test(t+" "+(lab?labelOf(lab):""));
+      });
+    }
+    if(!valid("volume")) remember("volume",fieldMatch(/\\b(volume|lot size|lots)\\b/i));
+    if(!valid("sl")) remember("sl",fieldMatch(/\\b(stop.?loss|s\\s*[/_-]?\\s*l)\\b/i));
+    if(!valid("price")) {
+      var priceEl=firstVisible(all,function(e){
+        if(e.children.length>3) return false;
+        var t=[e.getAttribute("aria-label"),e.getAttribute("title"),e.getAttribute("data-testid")].filter(Boolean).join(" ");
+        return /\\b(bid|ask|current price|market price|quote price)\\b/i.test(t);
+      });
+      if(priceEl) remember("price",priceEl);
+    }
+    var tables=Array.prototype.slice.call(document.querySelectorAll("table"));
+    if(!valid("position") || !valid("profit")) {
+      for(var ti=0;ti<tables.length;ti++){
+        var table=tables[ti], heads=Array.prototype.slice.call(table.querySelectorAll("thead th,thead td"));
+        var hi=heads.findIndex(function(h){return /\\b(profit|p\\/l)\\b/i.test(labelOf(h));});
+        var rows=Array.prototype.slice.call(table.querySelectorAll("tbody tr"));
+        var openRow=rows.find(function(r){return shown(r)&&r.children.length>1&&!/no positions|no open trades|no data/i.test(labelOf(r));});
+        if(!valid("position")&&openRow) remember("position",openRow);
+        if(!valid("profit")&&hi>=0&&openRow&&openRow.children[hi]) remember("profit",openRow.children[hi]);
+      }
+    }
+    return ["price","buy","sell","close","volume","sl","position","profit"].filter(function(k){return !valid(k);});
+  }
   function shown(e) { return !!(e && (e.offsetWidth || e.offsetHeight || e.getClientRects().length)); }
   function val(e) { return e ? String(e.value !== undefined && e.value !== "" ? e.value : e.textContent || "").trim() : ""; }
   function setVal(e, v) {
@@ -161,7 +219,7 @@
   }
   function tick() {
     var p=priceNow();
-    if(p===null) { say("Price unavailable. Re-teach Price."); return; }
+    if(p===null) { var missing=discoverSelectors(); say("Price unavailable. Auto-scanning MT5 controls"+(missing.length?": "+missing.join(", "):"")+"."); return; }
     var closed=candleTick(p,Date.now());
     if(managePosition()||pending) return;
     if(closed) { say("Race AI · "+bars.length+" closed 1-minute candles · "+p); trade(p); }
