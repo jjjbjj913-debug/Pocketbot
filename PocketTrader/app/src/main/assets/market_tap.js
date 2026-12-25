@@ -2,7 +2,7 @@
   if (window.__pocketMarketTapInstalled) return;
   window.__pocketMarketTapInstalled = true;
   window.__pocketMarketFrames = window.__pocketMarketFrames || [];
-  window.__pocketMarketStats = { sockets: 0, textFrames: 0, binaryFrames: 0, lastAt: 0 };
+  window.__pocketMarketStats = { sockets: 0, textFrames: 0, binaryFrames: 0, lastAt: 0, sequence: 0 };
   try {
     var NativeWebSocket = window.WebSocket;
     function TappedWebSocket(url, protocols) {
@@ -23,7 +23,7 @@
             // Keep a small rolling in-memory buffer. Never persist frames or credentials.
             if (data.length <= 65536) {
               var q = window.__pocketMarketFrames;
-              q.push({ at: Date.now(), data: data });
+              var seq = ++window.__pocketMarketStats.sequence;\n              q.push({ seq: seq, at: Date.now(), data: data });
               if (q.length > 160) q.splice(0, q.length - 160);
             }
           } catch (_) {}
