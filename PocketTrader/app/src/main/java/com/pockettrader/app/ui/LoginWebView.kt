@@ -25,7 +25,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp\nimport androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
@@ -92,7 +93,8 @@ fun LoginWebViewScreen(
 ) {
     var demoOk by remember { mutableStateOf(false) }
     var realOk by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf("Sign in below. Then open Demo and/or Real so the app can capture each session.") }\n    var mt5Text by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf("Sign in below. Then open Demo and/or Real so the app can capture each session.") }
+    var mt5Text by remember { mutableStateOf("") }
     var webView by remember { mutableStateOf<WebView?>(null) }
     val main = remember { Handler(Looper.getMainLooper()) }
 
@@ -131,7 +133,11 @@ fun LoginWebViewScreen(
                 val ua = settings.userAgentString
                 addJavascriptInterface(object {
                     @JavascriptInterface
-                    @JavascriptInterface\n                    fun onMt5Text(text: String) {\n                        main.post { mt5Text = text }\n                    }\n                    @JavascriptInterface\n                    fun onAuth(frame: String, url: String) {
+                    fun onMt5Text(text: String) {
+                        main.post { mt5Text = text }
+                    }
+                    @JavascriptInterface
+                    fun onAuth(frame: String, url: String) {
                         if (!SsidParser.looksLikeUsableAuth(frame)) return
                         val info = try { SsidParser.parse(frame, url, ua) } catch (e: Exception) { return }
                         main.post {
