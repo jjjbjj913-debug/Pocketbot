@@ -14,7 +14,7 @@
   function labelOf(e) {
     return [e.getAttribute("aria-label"),e.getAttribute("title"),e.getAttribute("placeholder"),
       e.getAttribute("name"),e.id,e.getAttribute("data-testid"),e.innerText,e.textContent]
-      .filter(Boolean).join(" ").replace(/\\s+/g," ").trim().toLowerCase();
+      .filter(Boolean).join(" ").replace(/\s+/g," ").trim().toLowerCase();
   }
   function remember(name,el) {
     if (!el || !shown(el)) return false;
@@ -33,9 +33,9 @@
     function valid(k) { var e=find(k); return shown(e); }
     var btns=Array.prototype.slice.call(document.querySelectorAll("button,[role=button],input[type=button],input[type=submit]"));
     var mappings=[
-      ["buy",/^(buy|buy market|long)(\\b|$)/i],
-      ["sell",/^(sell|sell market|short)(\\b|$)/i],
-      ["close",/^(close|close position|close all|x)(\\b|$)/i]
+      ["buy",/^(buy|buy market|long)(\b|$)/i],
+      ["sell",/^(sell|sell market|short)(\b|$)/i],
+      ["close",/^(close|close position|close all|x)(\b|$)/i]
     ];
     mappings.forEach(function(m){if(!valid(m[0])) remember(m[0],firstVisible(btns,function(e){return m[1].test(labelOf(e));}));});
     var fields=Array.prototype.slice.call(document.querySelectorAll("input,select,[role=spinbutton],[contenteditable=true]"));
@@ -45,13 +45,13 @@
         return re.test(t+" "+(lab?labelOf(lab):""));
       });
     }
-    if(!valid("volume")) remember("volume",fieldMatch(/\\b(volume|lot size|lots)\\b/i));
-    if(!valid("sl")) remember("sl",fieldMatch(/\\b(stop.?loss|s\\s*[/_-]?\\s*l)\\b/i));
+    if(!valid("volume")) remember("volume",fieldMatch(/\b(volume|lot size|lots)\b/i));
+    if(!valid("sl")) remember("sl",fieldMatch(/\b(stop.?loss|s\s*[/_-]?\\s*l)\b/i));
     if(!valid("price")) {
       var priceEl=firstVisible(all,function(e){
         if(e.children.length>3) return false;
         var t=[e.getAttribute("aria-label"),e.getAttribute("title"),e.getAttribute("data-testid")].filter(Boolean).join(" ");
-        return /\\b(bid|ask|current price|market price|quote price)\\b/i.test(t);
+        return /\b(bid|ask|current price|market price|quote price)\b/i.test(t);
       });
       if(priceEl) remember("price",priceEl);
     }
@@ -59,7 +59,7 @@
     if(!valid("position") || !valid("profit")) {
       for(var ti=0;ti<tables.length;ti++){
         var table=tables[ti], heads=Array.prototype.slice.call(table.querySelectorAll("thead th,thead td"));
-        var hi=heads.findIndex(function(h){return /\\b(profit|p\\/l)\\b/i.test(labelOf(h));});
+        var hi=heads.findIndex(function(h){return /\b(profit|p\/l)\b/i.test(labelOf(h));});
         var rows=Array.prototype.slice.call(table.querySelectorAll("tbody tr"));
         var openRow=rows.find(function(r){return shown(r)&&r.children.length>1&&!/no positions|no open trades|no data/i.test(labelOf(r));});
         if(!valid("position")&&openRow) remember("position",openRow);
