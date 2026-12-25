@@ -248,6 +248,7 @@ fun AppRoot(engine: TradingEngine) {
 
 @Composable
 private fun Mt5ModeScreen(onOpenTerminal: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     Column(
         Modifier.fillMaxSize().background(Color(0xFF090B10)).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -260,6 +261,10 @@ private fun Mt5ModeScreen(onOpenTerminal: () -> Unit) {
         Button(onClick = onOpenTerminal, modifier = Modifier.fillMaxWidth().height(54.dp)) {
             Text("CONNECT TO MT5 MARKET")
         }
+        OutlinedButton(
+            onClick = { context.startActivity(android.content.Intent(context, com.pockettrader.app.floatbot.FloatBotSetupActivity::class.java)) },
+            modifier = Modifier.fillMaxWidth().height(50.dp)
+        ) { Text("OPEN FLOATING MT5 BOT") }
         TactilePanel {
             Text("TERMINAL CONNECTION", color = GoldAccent, fontWeight = FontWeight.Bold)
             Text("The Deriv MT5 web terminal opens separately inside the app. Sign in there with your MT5 login ID, password and server.", color = InkDark, fontSize = 13.sp)
