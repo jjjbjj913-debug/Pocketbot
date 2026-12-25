@@ -287,6 +287,7 @@ class OverlayService : Service() {
         recognizer.process(InputImage.fromBitmap(bitmap, 0))
             .addOnSuccessListener { result ->
                 var best: Pair<String, Int>? = null
+                var fallback: Pair<String, Int>? = null
                 for (block in result.textBlocks) {
                     for (line in block.lines) {
                         for (element in line.elements) {
@@ -294,10 +295,12 @@ class OverlayService : Service() {
                             if (!Regex("""^\d{1,8}\.\d{1,8}$""").matches(number)) continue
                             val rect = element.boundingBox ?: continue
                             if (rect.centerX() < bitmap.width * 0.68f) continue
-                            val x1 = (rect.left - 9).coerceAtLeast(0)
-                            val x2 = (rect.right + 9).coerceAtMost(bitmap.width)
-                            val y1 = (rect.top - 7).coerceAtLeast(0)
-                            val y2 = (rect.bottom + 7).coerceAtMost(bitmap.height)
+                            // Keep only plausible chart labels; exclude tiny OCR fragments.
+                            if (rect.width() < 18 || rect.height() < 8) continue
+                            val x1 = (rect.left - 12).coerceAtLeast(0)
+                            val x2 = (rect.right + 12).coerceAtMost(bitmap.width)
+                            val y1 = (rect.top - 8).coerceAtLeast(0)
+                            val y2 = (rect.bottom + 8).coerceAtMost(bitmap.height)
                             var redPixels = 0
                             var samples = 0
                             for (y in y1 until y2 step 2) {
@@ -306,21 +309,34 @@ class OverlayService : Service() {
                                     val red = Color.red(pixel)
                                     val green = Color.green(pixel)
                                     val blue = Color.blue(pixel)
-                                    if (red > 165 && red > green * 1.35 && red > blue * 1.25 && green < 145) {
-                                        redPixels++
-                                    }
+                                    if (red > 145 && red > green * 1.25 && red > blue * 1.18) redPixels++
                                     samples++
                                 }
                             }
-                            val score = if (samples == 0) 0 else redPixels * 1000 / samples
-                            if (score > (best?.second ?: 0)) best = number to score
+                            val redScore = if (samples == 0) 0 else redPixels * 1000 / samples
+                            // Rightmost chart number is the fallback when the MT5 badge
+                            // is not red in the captured frame (or OCR clips its fill).
+                            val rightScore = (rect.centerX() * 1000 / bitmap.width).coerceAtMost(999)
+                            val candidateScore = redScore * 2 + rightScore
+                            if (fallback == null || candidateScore > fallback!!.second) {
+                                fallback = number to candidateScore
+                            }
+                            if (redScore >= 20 && (best == null || candidateScore > best!!.second)) {
+                                best = number to candidateScore
+                            }
                         }
                     }
                 }
-                val candidate = best
-                if (candidate != null && candidate.second >= 90) {
+                val candidate = best ?: fallback
+                if (candidate != null) {
                     js("window.__fb && window.__fb.setOcrPrice(" + JSONObject.quote(candidate.first) + ")")
-                    setStatus("Live chart price detected by OCR: " + candidate.first)
+                    setStatus(if (best != null) {
+                        "Live chart price detected: " + candidate.first
+                    } else {
+                        "Chart price candidate read by OCR: " + candidate.first
+                    })
+                } else {
+                    setStatus("OCR running: no numeric price read. Keep MT5 chart visible.")
                 }
             }
             .addOnCompleteListener {
