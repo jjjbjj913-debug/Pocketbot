@@ -111,7 +111,44 @@
     return true;
   }
   var ocrPrice = null, ocrPriceAt = 0;
+  var marketPrice = null, marketPriceAt = 0, marketFrameCursor = 0, marketFramesSeen = 0;
+  function inspectMarketValue(value, depth) {
+    if (!value || depth > 8) return;
+    if (Array.isArray(value)) { value.slice(0, 300).forEach(function(x){inspectMarketValue(x,depth+1);}); return; }
+    if (typeof value !== "object") return;
+    var keys = Object.keys(value);
+    // Accept only explicit market quote/tick fields; never infer prices from arbitrary numbers.
+    var tickLike = /tick|quote|price|bid|ask|market|symbol/i.test(keys.join(" "));
+    if (tickLike) {
+      var n = null;
+      ["quote","price","bid","ask","last"].some(function(k) {
+        var v = value[k];
+        if (typeof v === "number" && isFinite(v) && v > 0) { n = v; return true; }
+        if (typeof v === "string" && /^\\d+(?:\\.\\d+)?$/.test(v.trim()) && Number(v) > 0) { n = Number(v); return true; }
+        return false;
+      });
+      if (n !== null) { marketPrice = n; marketPriceAt = Date.now(); }
+    }
+    keys.forEach(function(k){ inspectMarketValue(value[k],depth+1); });
+  }
+  function consumeMarketFrames() {
+    try {
+      var q = window.__pocketMarketFrames || [];
+      while (marketFrameCursor < q.length) {
+        var frame = q[marketFrameCursor++];
+        if (!frame || typeof frame.data !== "string") continue;
+        marketFramesSeen++;
+        var raw = frame.data;
+        if (!/tick|quote|price|bid|ask|candle|ohlc|market/i.test(raw)) continue;
+        try { inspectMarketValue(JSON.parse(raw),0); } catch (_) {}
+      }
+      // Queue is rolling; reset cursor safely after it wraps.
+      if (marketFrameCursor > q.length) marketFrameCursor = q.length;
+    } catch (_) {}
+  }
   function priceNow() {
+    consumeMarketFrames();
+    if (marketPrice !== null && Date.now() - marketPriceAt < 3500) return marketPrice;
     if (ocrPrice !== null && Date.now() - ocrPriceAt < 3500) return ocrPrice;
     var e = find("price");
     if (!shown(e)) return null;
@@ -285,8 +322,11 @@
       if(!/demo/i.test(demoServer)){say("Trading locked. Connect to Deriv-Demo first.");return;}
       discoverSelectors();
       var missing=discoverSelectors();
+      marketFrameCursor = 0;
       timer=setInterval(tick,CFG.pollMs);
-      say(missing.indexOf("price")>=0 ? "Started in scan-only mode. Waiting for a readable live price." : "Price detected. Scanning automatically; order controls are detected when New Order is open.");
+      var tap = window.__pocketMarketStats;
+      var tapText = tap ? "Pre-render WebSocket observer active." : "Pre-render observer not detected; OCR fallback active.";
+      say(tapText + " " + (missing.indexOf("price")>=0 ? "Waiting for live market price." : "Scanning; order controls are detected when New Order is open."));
     },
     stop:function(){if(timer){clearInterval(timer);timer=null;}say("Race AI stopped. Existing position left unchanged.");}
   };
