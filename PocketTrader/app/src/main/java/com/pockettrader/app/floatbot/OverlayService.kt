@@ -11,6 +11,8 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.ServiceInfo
 import android.graphics.Color
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.Handler
@@ -28,6 +30,10 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.TextRecognizer
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import org.json.JSONObject
 
 /**
@@ -62,6 +68,15 @@ class OverlayService : Service() {
     private var savedH = 0
     private var focusable = false
     private var pendingLogin = true
+    private var ocrRecognizer: TextRecognizer? = null
+    private var ocrBusy = false
+    private val ocrRunnable = object : Runnable {
+        override fun run() {
+            if (!botRunning) return
+            captureChartPrice()
+            ui.postDelayed(this, 1400L)
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -244,7 +259,78 @@ class OverlayService : Service() {
     private fun toggleBot() {
         botRunning = !botRunning
         botBtn.text = if (botRunning) "■ Stop" else "▶ Start"
+        if (botRunning) {
+            if (ocrRecognizer == null) ocrRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+            ui.removeCallbacks(ocrRunnable)
+            ui.post(ocrRunnable)
+        } else {
+            ui.removeCallbacks(ocrRunnable)
+        }
         js(if (botRunning) "window.__fb && window.__fb.start()" else "window.__fb && window.__fb.stop()")
+    }
+
+    // MT5 may paint its live quote into the chart canvas rather than DOM text.
+    // Capture the WebView, isolate the thick red badge on the right edge, and OCR it.
+    private fun captureChartPrice() {
+        val view = web ?: return
+        if (ocrBusy || !view.isShown || view.width < 100 || view.height < 100) return
+        val bitmap = try {
+            Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also {
+                view.draw(Canvas(it))
+            }
+        } catch (_: Exception) { return }
+        val left = (bitmap.width * 0.78f).toInt().coerceAtMost(bitmap.width - 1)
+        val top = (bitmap.height * 0.12f).toInt()
+        val bottom = (bitmap.height * 0.90f).toInt().coerceAtLeast(top + 1)
+        var minX = bitmap.width
+        var maxX = -1
+        val rowCounts = IntArray(bottom - top)
+        for (y in top until bottom) {
+            var count = 0
+            for (x in left until bitmap.width) {
+                val pixel = bitmap.getPixel(x, y)
+                val red = Color.red(pixel)
+                val green = Color.green(pixel)
+                val blue = Color.blue(pixel)
+                if (red > 165 && red > green * 1.35 && red > blue * 1.25 && green < 145) {
+                    count++
+                    if (x < minX) minX = x
+                    if (x > maxX) maxX = x
+                }
+            }
+            rowCounts[y - top] = count
+        }
+        bitmap.recycle()
+        val thickRows = rowCounts.indices.filter { rowCounts[it] >= 10 }
+        if (thickRows.size < 7 || maxX < minX) return
+        val y1 = (top + thickRows.first() - 5).coerceAtLeast(0)
+        val y2 = (top + thickRows.last() + 6).coerceAtMost(view.height)
+        val x1 = (minX - 5).coerceAtLeast(0)
+        val x2 = (maxX + 6).coerceAtMost(view.width)
+        if (x2 - x1 < 28 || y2 - y1 < 14) return
+        val full = try {
+            Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also {
+                view.draw(Canvas(it))
+            }
+        } catch (_: Exception) { return }
+        val badge = try { Bitmap.createBitmap(full, x1, y1, x2 - x1, y2 - y1) }
+            catch (_: Exception) { full.recycle(); return }
+        full.recycle()
+        ocrBusy = true
+        val recognizer = ocrRecognizer ?: TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS).also { ocrRecognizer = it }
+        recognizer.process(InputImage.fromBitmap(badge, 0))
+            .addOnSuccessListener { result ->
+                val number = Regex("""\b\d{1,8}\.\d{1,8}\b""")
+                    .findAll(result.text.replace(",", ""))
+                    .lastOrNull()?.value
+                if (number != null) {
+                    js("window.__fb && window.__fb.setOcrPrice(" + JSONObject.quote(number) + ")")
+                }
+            }
+            .addOnCompleteListener {
+                badge.recycle()
+                ocrBusy = false
+            }
     }
 
     private fun toggleFocusable(container: View) {
@@ -333,6 +419,9 @@ class OverlayService : Service() {
 
     override fun onDestroy() {
         try { root?.let { wm.removeView(it) } } catch (_: Exception) {}
+        ui.removeCallbacks(ocrRunnable)
+        ocrRecognizer?.close()
+        ocrRecognizer = null
         web?.destroy()
         web = null
         root = null
