@@ -75,8 +75,9 @@ class OverlayService : Service() {
     private val ocrRunnable = object : Runnable {
         override fun run() {
             if (!botRunning) return
-            captureChartPrice()
-            ui.postDelayed(this, 1400L)
+            requestOcrPriceIfNeeded()
+            // OCR is expensive; only use it as a throttled fallback when JS has no fresh quote.
+            ui.postDelayed(this, 4000L)
         }
     }
 
@@ -284,6 +285,16 @@ class OverlayService : Service() {
             ui.removeCallbacks(ocrRunnable)
         }
         js(if (botRunning) "window.__fb && window.__fb.start()" else "window.__fb && window.__fb.stop()")
+    }
+
+    private fun requestOcrPriceIfNeeded() {
+        val view = web ?: return
+        if (!view.isShown || view.width < 100 || view.height < 100) return
+        view.evaluateJavascript(
+            "window.__fb && window.__fb.needsOcrPrice && window.__fb.needsOcrPrice()"
+        ) { result ->
+            if (result == "true" && botRunning) captureChartPrice()
+        }
     }
 
     // MT5 can draw the live quote inside its chart canvas, where DOM text scanning
