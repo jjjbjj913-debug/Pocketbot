@@ -334,23 +334,25 @@
     say("Race AI "+d.dir+" sent · bend "+c.bend+"/9 · momentum "+c.mom+"/7 · Q BUY "+d.b.q.toFixed(2)+" / SELL "+d.s.q.toFixed(2)+" · awaiting MT5 confirmation");
   }
   function tick() {
+    // Position supervision must never depend on the quote feed. MT5 can keep an
+    // open trade visible while the chart/price socket is reconnecting or delayed.
+    if (managePosition() || pending) return;
     var p=priceNow();
     if(p===null) {
-      // Avoid walking the entire MT5 DOM every second while waiting for a quote.
+      // Keep selector discovery infrequent while the terminal is still loading.
       var missing=[];
-      if (Date.now()-lastDiscoveryAt >= 5000) {
+      if (Date.now()-lastDiscoveryAt >= 8000) {
         missing=discoverSelectors();
         lastDiscoveryAt=Date.now();
       }
       var ws=window.__pocketMarketStats;
       var wsInfo=ws ? " · WS "+ws.textFrames+" text / "+ws.binaryFrames+" binary frames" : " · WS observer unavailable";
-      say("Price unavailable. Auto-scanning MT5 controls"+(missing.length?": "+missing.join(", "):"")+wsInfo+".");
+      say("Waiting for MT5 live price. Trade monitor remains active"+(missing.length?"; controls: "+missing.join(", "):"")+wsInfo+".");
       return;
     }
     recordFootprint(p);
     var fromWs = marketPrice !== null && Date.now()-marketPriceAt < 3500;
     var closed=candleTick(p,Date.now());
-    if(managePosition()||pending) return;
     if(closed) { say("Race AI · "+bars.length+" closed 1-minute candles · "+(fromWs?"pre-render WS":"OCR/DOM fallback")+" · "+p); trade(p); }
   }
   function path(el) {
