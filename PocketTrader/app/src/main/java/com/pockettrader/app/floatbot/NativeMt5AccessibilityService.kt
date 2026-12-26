@@ -46,6 +46,13 @@ class NativeMt5AccessibilityService : AccessibilityService() {
     private var lastCandleCount = 0
     private var pendingOrder: String? = null
     private var lastOrderSignalAt = 0L
+    private val scanRunnable = object : Runnable {
+        override fun run() {
+            if (!observing || !mt5Foreground) return
+            readVisibleScreen()
+            main.postDelayed(this, 2000L)
+        }
+    }
 
     override fun onServiceConnected() {
         serviceInfo = AccessibilityServiceInfo().apply {
@@ -70,6 +77,7 @@ class NativeMt5AccessibilityService : AccessibilityService() {
             mt5Foreground = isMt5
             if (!mt5Foreground) {
                 observing = false
+                main.removeCallbacks(scanRunnable)
                 pendingOrder = null
                 lastSignal = null
                 lastSignalAt = 0L
@@ -88,6 +96,7 @@ class NativeMt5AccessibilityService : AccessibilityService() {
 
     override fun onInterrupt() {
         observing = false
+        main.removeCallbacks(scanRunnable)
         pendingOrder = null
         setStatus("Accessibility interrupted · trading paused")
     }
@@ -111,9 +120,19 @@ class NativeMt5AccessibilityService : AccessibilityService() {
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         row.addView(actionButton("OBSERVE") {
             if (!mt5Foreground) setStatus("Open MT5 first")
-            else { observing = true; readVisibleScreen() }
+            else {
+                observing = true
+                main.removeCallbacks(scanRunnable)
+                main.post(scanRunnable)
+                setStatus("Chart observation started")
+            }
         })
-        row.addView(actionButton("PAUSE") { observing = false; pendingOrder = null; setStatus("Paused") })
+        row.addView(actionButton("PAUSE") {
+            observing = false
+            main.removeCallbacks(scanRunnable)
+            pendingOrder = null
+            setStatus("Paused")
+        })
         row.addView(actionButton("BUY") { requestOrder("BUY") })
         row.addView(actionButton("SELL") { requestOrder("SELL") })
         box.addView(title); box.addView(statusView); box.addView(row)
