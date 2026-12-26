@@ -26,7 +26,7 @@ object TerminalUpdateChecker {
                     if (root.optBoolean("draft") || root.optBoolean("prerelease")) return@runCatching null
                     val tag = root.optString("tag_name")
                     val code = tag.substringAfterLast('.').toLongOrNull() ?: return@runCatching null
-                    val current = if (android.os.Build.VERSION.SDK_INT >= 28) activity.packageManager.getPackageInfo(activity.packageName,0).longVersionCode else @Suppress("DEPRECATION") activity.packageManager.getPackageInfo(activity.packageName,0).versionCode.toLong()
+                    val current = if (android.os.Build.VERSION.SDK_INT >= 28) activity.packageManager.getPackageInfo(activity.packageName,0).longVersionCode else { @Suppress("DEPRECATION") activity.packageManager.getPackageInfo(activity.packageName,0).versionCode.toLong() }
                     if (code <= current) return@runCatching null
                     val assets = root.optJSONArray("assets") ?: return@runCatching null
                     for (i in 0 until assets.length()) {
