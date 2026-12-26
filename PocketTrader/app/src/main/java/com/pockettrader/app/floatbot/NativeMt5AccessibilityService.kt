@@ -191,11 +191,11 @@ class NativeMt5AccessibilityService : AccessibilityService() {
                                 val text = result.text
                                 lastScreenText = text
                                 lastScreenTextAt = System.currentTimeMillis()
-                                val symbolMatch = Regex("""(?i)\\b(?:[A-Z]{6}|US30|NAS100|US100|GER40|UK100|JP225|Boom\\s+\\d+|Crash\\s+\\d+|Volatility\\s+\\d+)\\b""")
+                                val symbolMatch = Regex("""(?i)\b(?:[A-Z]{6}|US30|NAS100|US100|GER40|UK100|JP225|Boom\s+\d+|Crash\s+\d+|Volatility\s+\d+)\b""")
                                     .find(text)?.value?.uppercase().orEmpty()
                                 lastSymbol = if (symbolMatch in setOf("VOLUME", "PROFIT", "BALANCE", "ORDERS", "MARKET", "SYMBOL")) "" else symbolMatch
-                                lastTimeframe = Regex("""(?i)\\b(M1|M5|M15|M30|H1|H4|D1|W1|MN1)\\b""").find(text)?.value?.uppercase().orEmpty()
-                                lastPrice = Regex("""\\b\\d{1,6}[.,]\\d{2,5}\\b""").find(text)?.value.orEmpty()
+                                lastTimeframe = Regex("""(?i)\b(M1|M5|M15|M30|H1|H4|D1|W1|MN1)\b""").find(text)?.value?.uppercase().orEmpty()
+                                lastPrice = Regex("""\b\d{1,6}[.,]\d{2,5}\b""").find(text)?.value.orEmpty()
                                 if (lastSymbol.isNotEmpty() && lastTimeframe.isNotEmpty() && signal != null) {
                                     lastSignal = signal
                                     lastSignalAt = System.currentTimeMillis()
@@ -236,7 +236,7 @@ class NativeMt5AccessibilityService : AccessibilityService() {
         val now = System.currentTimeMillis()
         val age = now - lastSignalAt
         val textAge = now - lastScreenTextAt
-        if (lastSignal != direction || age > 5000 || textAge > 5000 || lastCandleCount < 5 || lastSymbol.isEmpty() || lastTimeframe.isEmpty()) {
+        if (lastSignal != direction || age > 5000 || textAge > 5000 || lastCandleCount < 5 || lastSymbol.isEmpty() || lastTimeframe.isEmpty() || lastPrice.isEmpty()) {
             setStatus("Blocked · no fresh $direction chart signal")
             return
         }
