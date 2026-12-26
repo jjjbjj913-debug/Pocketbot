@@ -43,6 +43,9 @@ class NativeMt5AccessibilityService : AccessibilityService() {
     private var lastSignalAt = 0L
     private var lastScreenText = ""
     private var lastScreenTextAt = 0L
+    private var lastSymbol = ""
+    private var lastTimeframe = ""
+    private var lastPrice = ""
     private var lastCandleCount = 0
     private var pendingOrder: String? = null
     private var lastOrderSignalAt = 0L
@@ -83,6 +86,9 @@ class NativeMt5AccessibilityService : AccessibilityService() {
                 lastSignalAt = 0L
                 lastScreenText = ""
                 lastScreenTextAt = 0L
+                lastSymbol = ""
+                lastTimeframe = ""
+                lastPrice = ""
                 setStatus("⚠ MT5 NOT ACTIVE · trading paused")
             } else {
                 setStatus("MT5 active · tap OBSERVE to read chart")
@@ -185,8 +191,20 @@ class NativeMt5AccessibilityService : AccessibilityService() {
                                 val text = result.text
                                 lastScreenText = text
                                 lastScreenTextAt = System.currentTimeMillis()
-                                val compact = text.replace('\n', ' ').take(180)
-                                setStatus("Chart: ${candles.size} candles · ${signal ?: "no setup"} · ${compact}")
+                                val symbolMatch = Regex("""(?i)\\b(?:[A-Z]{6}|US30|NAS100|US100|GER40|UK100|JP225|Boom\\s+\\d+|Crash\\s+\\d+|Volatility\\s+\\d+)\\b""")
+                                    .find(text)?.value?.uppercase().orEmpty()
+                                lastSymbol = if (symbolMatch in setOf("VOLUME", "PROFIT", "BALANCE", "ORDERS", "MARKET", "SYMBOL")) "" else symbolMatch
+                                lastTimeframe = Regex("""(?i)\\b(M1|M5|M15|M30|H1|H4|D1|W1|MN1)\\b""").find(text)?.value?.uppercase().orEmpty()
+                                lastPrice = Regex("""\\b\\d{1,6}[.,]\\d{2,5}\\b""").find(text)?.value.orEmpty()
+                                if (lastSymbol.isNotEmpty() && lastTimeframe.isNotEmpty() && signal != null) {
+                                    lastSignal = signal
+                                    lastSignalAt = System.currentTimeMillis()
+                                } else {
+                                    lastSignal = null
+                                    lastSignalAt = 0L
+                                }
+                                val compact = text.replace('\n', ' ').take(110)
+                                setStatus("Chart: ${lastSymbol.ifEmpty { "symbol?" }} ${lastTimeframe.ifEmpty { "TF?" }} · ${lastPrice.ifEmpty { "price?" }} · ${candles.size} bars · ${lastSignal ?: "no setup"} · ${compact}")
                             }
                             .addOnFailureListener(worker) { setStatus("Chart OCR failed · execution blocked") }
                             .addOnCompleteListener(worker) {
@@ -218,7 +236,7 @@ class NativeMt5AccessibilityService : AccessibilityService() {
         val now = System.currentTimeMillis()
         val age = now - lastSignalAt
         val textAge = now - lastScreenTextAt
-        if (lastSignal != direction || age > 5000 || textAge > 5000 || lastCandleCount < 5) {
+        if (lastSignal != direction || age > 5000 || textAge > 5000 || lastCandleCount < 5 || lastSymbol.isEmpty() || lastTimeframe.isEmpty()) {
             setStatus("Blocked · no fresh $direction chart signal")
             return
         }
