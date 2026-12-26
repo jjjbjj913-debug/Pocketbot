@@ -8,6 +8,12 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+
+# Keep only the newest APK build for this branch; rapid commits should not
+# start several Gradle dependency downloads that can trigger Maven rate limits.
+concurrency:
+  group: pocketbot-android-apk-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   android:
     runs-on: ubuntu-latest
