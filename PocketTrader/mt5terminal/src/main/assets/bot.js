@@ -182,6 +182,45 @@
     }
     return false;
   }
+  // Estimated footprint built from observed quote direction. Deriv MT5 feed may not expose
+  // exchange aggressor volume, so these are tick-count proxies, never true traded volume.
+  var fp = { levels:{}, last:null, delta:0, total:0, updatedAt:0 };
+  var fpPanel = null;
+  function footprintStep(p) {
+    var s=String(p), d=(s.split(".")[1]||"").length;
+    return Math.pow(10,-Math.min(8,Math.max(2,d)));
+  }
+  function recordFootprint(p) {
+    if (fp.last===null) { fp.last=p; return; }
+    if (p===fp.last) return;
+    var dir=p>fp.last?"buy":"sell", step=footprintStep(p);
+    var level=(Math.round(p/step)*step).toFixed(Math.min(8,(String(step).split(".")[1]||"").length));
+    var row=fp.levels[level]||(fp.levels[level]={buy:0,sell:0});
+    row[dir]++; fp.delta += dir==="buy"?1:-1; fp.total++; fp.last=p; fp.updatedAt=Date.now();
+    var keys=Object.keys(fp.levels);
+    if(keys.length>80) {
+      keys.sort(function(a,b){return Math.abs(Number(a)-p)-Math.abs(Number(b)-p);});
+      var keep={}; keys.slice(0,60).forEach(function(k){keep[k]=fp.levels[k];}); fp.levels=keep;
+    }
+    renderFootprint();
+  }
+  function renderFootprint() {
+    if(!fpPanel) {
+      fpPanel=document.createElement("div");
+      fpPanel.id="floatbot-footprint";
+      fpPanel.style.cssText="position:fixed;z-index:2147483646;left:8px;bottom:42px;width:224px;max-height:190px;overflow:hidden;background:rgba(9,17,29,.94);color:#e8eef7;border:1px solid #53647b;border-radius:7px;padding:6px;font:11px/1.35 monospace;pointer-events:none;box-shadow:0 2px 12px #0008";
+      (document.body||document.documentElement).appendChild(fpPanel);
+    }
+    var keys=Object.keys(fp.levels).sort(function(a,b){return Number(b)-Number(a);});
+    var near=keys.slice(0,7), html='<div style="font-weight:bold;color:#f2b134">FOOTPRINT · EST. TICK IMBALANCE</div><div style="color:#9fb0c5">SELL  | PRICE | BUY</div>';
+    near.forEach(function(k){
+      var r=fp.levels[k], max=Math.max(1,r.buy,r.sell);
+      var red=Math.round(r.sell/max*42), green=Math.round(r.buy/max*42);
+      html+='<div style="display:flex;justify-content:space-between;gap:4px"><span style="color:#ff7777;width:38px;text-align:right">'+r.sell+'</span><span style="color:#fff">'+k+'</span><span style="color:#62df9b;width:38px">'+r.buy+'</span></div>';
+    });
+    html+='<div style="border-top:1px solid #53647b;margin-top:3px;padding-top:3px">Delta '+(fp.delta>=0?"+":"")+fp.delta+' ticks · '+fp.total+' updates</div>';
+    fpPanel.innerHTML=html;
+  }
   function candidate() {
     var x = bars.slice(-5);
     if (x.length < 4) return null;
@@ -205,7 +244,8 @@
     return {
       bend:Math.min(9,Math.floor(bend*10)),
       mom:Math.min(7,Math.floor(Math.abs(momentum)*4)),
-      strength:Math.max(0,Math.min(100,Math.floor(Math.abs(momentum)*35+bend*45))),
+      strength:Math.max(0,Math.min(100,Math.floor(Math.abs(momentum)*35+bend*45+Math.min(20,Math.abs(fp.delta)*0.5)))),
+      footprintDelta:fp.delta,
       score:Math.abs(momentum)+bend*1.5,
       intended:intended
     };
@@ -307,6 +347,7 @@
       say("Price unavailable. Auto-scanning MT5 controls"+(missing.length?": "+missing.join(", "):"")+wsInfo+".");
       return;
     }
+    recordFootprint(p);
     var fromWs = marketPrice !== null && Date.now()-marketPriceAt < 3500;
     var closed=candleTick(p,Date.now());
     if(managePosition()||pending) return;
