@@ -88,7 +88,7 @@ class OverlayService : Service() {
             if (!botRunning) return
             requestOcrPriceIfNeeded()
             // OCR is expensive; only use it as a throttled fallback when JS has no fresh quote.
-            ui.postDelayed(this, 4000L)
+            ui.postDelayed(this, 6000L)
         }
     }
 
@@ -220,7 +220,10 @@ class OverlayService : Service() {
             setSupportZoom(true)
             builtInZoomControls = true
             displayZoomControls = false
+            loadsImagesAutomatically = true
+            cacheMode = WebSettings.LOAD_DEFAULT
         }
+        w.setBackgroundColor(Color.BLACK)
         CookieManager.getInstance().apply {
             setAcceptCookie(true)
             setAcceptThirdPartyCookies(w, true)
@@ -345,9 +348,15 @@ class OverlayService : Service() {
     private fun captureChartPrice() {
         val view = web ?: return
         if (ocrBusy || !view.isShown || view.width < 100 || view.height < 100) return
+        // The live-price badge is on the chart's right edge. Capture only that
+        // region instead of rasterizing the entire WebView for every OCR fallback.
+        val cropLeft = (view.width * 0.58f).toInt().coerceIn(0, view.width - 1)
+        val cropTop = (view.height * 0.20f).toInt().coerceIn(0, view.height - 1)
         val bitmap = try {
-            Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also {
-                view.draw(Canvas(it))
+            Bitmap.createBitmap(view.width - cropLeft, view.height - cropTop, Bitmap.Config.ARGB_8888).also {
+                val canvas = Canvas(it)
+                canvas.translate(-cropLeft.toFloat(), -cropTop.toFloat())
+                view.draw(canvas)
             }
         } catch (_: Exception) { return }
         ocrBusy = true
@@ -368,7 +377,7 @@ class OverlayService : Service() {
                             val numericPrice = number.toDoubleOrNull() ?: continue
                             if (!numericPrice.isFinite() || numericPrice <= 0.0) continue
                             val rect = element.boundingBox ?: continue
-                            if (rect.centerX() < bitmap.width * 0.68f) continue
+                            if (rect.centerX() < bitmap.width * 0.20f) continue
                             if (rect.centerY() < bitmap.height * 0.25f) continue
                             // Expand around the digits so the red live-price badge is
                             // included even when OCR returns a tight text bounding box.
