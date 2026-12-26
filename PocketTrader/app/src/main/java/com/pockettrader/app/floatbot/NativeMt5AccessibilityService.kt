@@ -182,6 +182,10 @@ class NativeMt5AccessibilityService : AccessibilityService() {
     }
 
     private fun requestOrder(direction: String) {
+        if (pendingOrder != null) {
+            setStatus("Blocked · waiting for previous order check")
+            return
+        }
         if (!mt5Foreground || !observing) {
             setStatus("Blocked · MT5 must be active and OBSERVE on")
             return
@@ -205,6 +209,10 @@ class NativeMt5AccessibilityService : AccessibilityService() {
             setStatus("Blocked · could not positively identify $direction button")
             return
         }
+        if (lastOrderSignalAt == lastSignalAt) {
+            setStatus("Blocked · this chart signal was already used")
+            return
+        }
         pendingOrder = direction
         val clicked = try { target.performAction(AccessibilityNodeInfo.ACTION_CLICK) } catch (_: Exception) { false }
         if (!clicked) {
@@ -212,6 +220,7 @@ class NativeMt5AccessibilityService : AccessibilityService() {
             setStatus("Order not sent · MT5 rejected the button action")
             return
         }
+        lastOrderSignalAt = lastSignalAt
         setStatus("$direction tapped · checking MT5 order result…")
         main.postDelayed({ verifyOrderResult(direction) }, 1800)
     }
