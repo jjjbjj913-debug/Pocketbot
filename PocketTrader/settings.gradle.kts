@@ -6,4 +6,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "PocketTrader"
-include(":app")
+include(":app", ":mt5terminal")
