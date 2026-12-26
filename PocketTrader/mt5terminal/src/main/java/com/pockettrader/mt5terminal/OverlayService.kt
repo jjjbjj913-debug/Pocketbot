@@ -167,8 +167,10 @@ class OverlayService : Service() {
                         sx = params.x; sy = params.y; tx = e.rawX; ty = e.rawY
                     }
                     MotionEvent.ACTION_MOVE -> {
-                        params.x = sx + (e.rawX - tx).toInt()
-                        params.y = sy + (e.rawY - ty).toInt()
+                        val maxX = (dm.widthPixels - params.width).coerceAtLeast(0)
+                        val maxY = (dm.heightPixels - dp(56)).coerceAtLeast(0)
+                        params.x = (sx + (e.rawX - tx).toInt()).coerceIn(0, maxX)
+                        params.y = (sy + (e.rawY - ty).toInt()).coerceIn(0, maxY)
                         wm.updateViewLayout(container, params)
                     }
                 }
@@ -259,9 +261,17 @@ class OverlayService : Service() {
                         sw = params.width; sh = params.height; tx = e.rawX; ty = e.rawY
                     }
                     MotionEvent.ACTION_MOVE -> {
-                        params.width = (sw + (e.rawX - tx).toInt()).coerceAtLeast(dp(220))
-                        params.height = (sh + (e.rawY - ty).toInt()).coerceAtLeast(dp(180))
+                        params.width = (sw + (e.rawX - tx).toInt()).coerceIn(dp(220), dm.widthPixels)
+                        params.height = (sh + (e.rawY - ty).toInt()).coerceIn(dp(180), (dm.heightPixels - dp(56)).coerceAtLeast(dp(180)))
+                        params.x = params.x.coerceIn(0, (dm.widthPixels - params.width).coerceAtLeast(0))
+                        params.y = params.y.coerceIn(0, (dm.heightPixels - dp(56)).coerceAtLeast(0))
                         wm.updateViewLayout(container, params)
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        container.animate().scaleX(1.015f).scaleY(1.015f).setDuration(75L)
+                            .withEndAction {
+                                container.animate().scaleX(1f).scaleY(1f).setDuration(100L).start()
+                            }.start()
                     }
                 }
                 return true
@@ -393,17 +403,25 @@ class OverlayService : Service() {
     }
 
     private fun toggleMinimize(container: View) {
-        if (!minimized) {
-            savedW = params.width
-            savedH = params.height
-            params.width = dp(260)
-            params.height = dp(170)
-        } else {
-            params.width = savedW
-            params.height = savedH
-        }
-        minimized = !minimized
-        wm.updateViewLayout(container, params)
+        // A short scale transition makes collapse/restore visibly animated without
+        // recreating the WebView or interrupting the MT5 session.
+        container.animate().scaleX(0.94f).scaleY(0.94f).alpha(0.88f).setDuration(110L)
+            .withEndAction {
+                if (!minimized) {
+                    savedW = params.width
+                    savedH = params.height
+                    params.width = dp(260)
+                    params.height = dp(170)
+                } else {
+                    params.width = savedW.coerceAtLeast(dp(220))
+                    params.height = savedH.coerceAtLeast(dp(180))
+                }
+                minimized = !minimized
+                params.x = params.x.coerceIn(0, (resources.displayMetrics.widthPixels - params.width).coerceAtLeast(0))
+                params.y = params.y.coerceIn(0, (resources.displayMetrics.heightPixels - dp(56)).coerceAtLeast(0))
+                try { wm.updateViewLayout(container, params) } catch (_: Exception) {}
+                container.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(150L).start()
+            }.start()
     }
 
     private fun doLogin() {
