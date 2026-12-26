@@ -7,6 +7,8 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.ServiceInfo
@@ -28,10 +30,17 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.WebChromeClient
+import android.webkit.ConsoleMessage
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceError
+import android.webkit.WebResourceResponse
+import androidx.appcompat.app.AlertDialog
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.ScrollView
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.TextRecognizer
@@ -62,6 +71,8 @@ class OverlayService : Service() {
     private lateinit var statusTv: TextView
     private lateinit var botBtn: TextView
     private lateinit var focusBtn: TextView
+    private lateinit var errorBtn: TextView
+    private val errorLog = java.util.Collections.synchronizedList(mutableListOf<String>())
     private var wakeLock: PowerManager.WakeLock? = null
 
     private var botRunning = false
@@ -186,7 +197,8 @@ class OverlayService : Service() {
         botBtn = smallBtn("▶ Start") { toggleBot() }
         focusBtn = smallBtn("⌨ off") { toggleFocusable(container) }
         val loginBtn = smallBtn("Login") { doLogin() }
-        listOf(botBtn, focusBtn, loginBtn).forEach { row2.addView(it) }
+        errorBtn = smallBtn("Errors 0") { showErrorLog() }
+        listOf(botBtn, focusBtn, loginBtn, errorBtn).forEach { row2.addView(it) }
         container.addView(row2)
 
         statusTv = TextView(this).apply {
@@ -229,7 +241,23 @@ class OverlayService : Service() {
         } else {
             setStatus("This Android WebView does not support early market-feed observation.")
         }
+        w.webChromeClient = object : WebChromeClient() {
+            override fun onConsoleMessage(message: ConsoleMessage): Boolean {
+                if (message.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                    addError("JS console", message.message() + " (" + message.sourceId() + ":" + message.lineNumber() + ")")
+                }
+                return true
+            }
+        }
         w.webViewClient = object : WebViewClient() {
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                if (request.isForMainFrame) addError("WebView", "Load error " + error.errorCode + ": " + error.description)
+            }
+            override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+                if (request.isForMainFrame || response.statusCode >= 400) {
+                    addError("HTTP", response.statusCode.toString() + " " + response.reasonPhrase + " · " + request.url)
+                }
+            }
             override fun onPageFinished(view: WebView, url: String) {
                 injectBotScript(view)
                 if (pendingLogin) {
@@ -438,6 +466,19 @@ class OverlayService : Service() {
     }
 
     private fun injectBotScript(view: WebView) {
+        val diagnostics = """
+            (function(){
+              if(window.__floatbotErrorHooks) return;
+              window.__floatbotErrorHooks=true;
+              window.addEventListener('error',function(e){
+                try{FloatBot.logError('JavaScript',String(e.message||'Script error')+' at '+String(e.filename||'')+':'+String(e.lineno||0)+':'+String(e.colno||0));}catch(_){}
+              });
+              window.addEventListener('unhandledrejection',function(e){
+                try{FloatBot.logError('Promise',String(e.reason&&e.reason.stack||e.reason||'Unhandled promise rejection'));}catch(_){}
+              });
+            })();
+        """.trimIndent()
+        view.evaluateJavascript(diagnostics, null)
         val script = assets.open("bot.js").bufferedReader().use { it.readText() }
         view.evaluateJavascript(script, null)
     }
@@ -448,6 +489,52 @@ class OverlayService : Service() {
 
     private fun setStatus(msg: String) {
         ui.post { if (::statusTv.isInitialized) statusTv.text = msg }
+    }
+
+    private fun addError(type: String, message: String) {
+        val clean = message.replace(Regex("\\s+"), " ").take(1200)
+        val line = "[" + java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date()) + "] [" + type + "] " + clean
+        errorLog.add(line)
+        while (errorLog.size > 300) errorLog.removeAt(0)
+        ui.post {
+            if (::errorBtn.isInitialized) errorBtn.text = "Errors " + errorLog.size
+        }
+    }
+
+    private fun showErrorLog() {
+        val snapshot = synchronized(errorLog) { errorLog.toList() }
+        val body = TextView(this).apply {
+            text = if (snapshot.isEmpty()) "No errors captured yet." else snapshot.joinToString("\\n\\n")
+            setTextColor(Color.WHITE)
+            textSize = 12f
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+        }
+        val scroll = ScrollView(this).apply {
+            addView(body)
+            setBackgroundColor(Color.parseColor("#101826"))
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("MT5 Error Log (" + snapshot.size + ")")
+            .setView(scroll)
+            .setNegativeButton("Close", null)
+            .setNeutralButton("Clear", null)
+            .setPositiveButton("Copy All", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val text = snapshot.joinToString("\\n")
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("MT5 Error Log", if (text.isBlank()) "No errors captured." else text))
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).text = "Copied"
+            }
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                errorLog.clear()
+                if (::errorBtn.isInitialized) errorBtn.text = "Errors 0"
+                body.text = "No errors captured yet."
+                dialog.setTitle("MT5 Error Log (0)")
+            }
+        }
+        dialog.show()
     }
 
     inner class Bridge {
@@ -465,6 +552,9 @@ class OverlayService : Service() {
 
         @JavascriptInterface
         fun status(msg: String) = setStatus(msg)
+
+        @JavascriptInterface
+        fun logError(type: String, message: String) = addError(type.take(40), message.take(1200))
     }
 
     private fun smallBtn(label: String, onClick: () -> Unit): TextView = TextView(this).apply {
