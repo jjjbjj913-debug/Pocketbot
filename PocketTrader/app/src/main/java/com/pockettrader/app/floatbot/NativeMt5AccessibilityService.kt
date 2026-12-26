@@ -224,7 +224,7 @@ class NativeMt5AccessibilityService : AccessibilityService() {
         val root = rootInActiveWindow
         val text = collectText(root).lowercase()
         val looksConfirmed = text.contains("position") && (
-            text.contains("profit") || text.contains("price") || Regex("""\b\\d{5,}\b""").containsMatchIn(text)
+            text.contains("profit") && text.contains("ticket")
         )
         pendingOrder = null
         if (looksConfirmed) {
