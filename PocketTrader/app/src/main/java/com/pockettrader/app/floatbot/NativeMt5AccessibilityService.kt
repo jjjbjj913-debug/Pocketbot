@@ -44,6 +44,7 @@ class NativeMt5AccessibilityService : AccessibilityService() {
     private var lastScreenText = ""
     private var lastCandleCount = 0
     private var pendingOrder: String? = null
+    private var lastOrderSignalAt = 0L
 
     override fun onServiceConnected() {
         serviceInfo = AccessibilityServiceInfo().apply {
