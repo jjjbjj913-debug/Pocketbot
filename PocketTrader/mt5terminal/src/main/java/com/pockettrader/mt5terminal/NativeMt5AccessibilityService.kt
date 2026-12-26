@@ -12,12 +12,16 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.LinearLayout
 import android.widget.TextView
 
-/** Native MT5 companion: observes the accessibility tree and shows a floating status/pause panel. */
+/**
+ * Native MT5 companion. This build is an observer only: it never submits orders.
+ * Leaving MT5 automatically disarms observation and displays a foreground-app warning.
+ */
 class NativeMt5AccessibilityService : AccessibilityService() {
     private var wm: WindowManager? = null
     private var panel: LinearLayout? = null
     private var status: TextView? = null
     private var armed = false
+    private var mt5Foreground = false
     private var lastPackage = ""
     private var lastLabels = ""
 
@@ -29,18 +33,36 @@ class NativeMt5AccessibilityService : AccessibilityService() {
             notificationTimeout = 250
         }
         showPanel()
+        updateStatus()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
         val pkg = event.packageName?.toString().orEmpty()
         if (pkg.isBlank() || pkg == packageName) return
-        lastPackage = pkg
-        val labels = ArrayList<String>()
-        collectLabels(rootInActiveWindow, labels, 0)
-        lastLabels = labels.distinct().take(60).joinToString(" · ")
+
+        // Window-state events are the strongest signal that the user switched applications.
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            lastPackage = pkg
+            mt5Foreground = isMt5Package(pkg)
+            if (!mt5Foreground) armed = false
+        } else if (lastPackage.isBlank()) {
+            lastPackage = pkg
+            mt5Foreground = isMt5Package(pkg)
+        }
+
+        if (mt5Foreground) {
+            val labels = ArrayList<String>()
+            collectLabels(rootInActiveWindow, labels, 0)
+            lastLabels = labels.distinct().take(60).joinToString(" · ")
+        } else {
+            lastLabels = ""
+        }
         updateStatus()
     }
+
+    private fun isMt5Package(pkg: String): Boolean =
+        pkg.contains("metatrader", true) || pkg.contains("deriv", true)
 
     private fun collectLabels(node: AccessibilityNodeInfo?, out: MutableList<String>, depth: Int) {
         if (node == null || depth > 18 || out.size > 180) return
@@ -57,9 +79,12 @@ class NativeMt5AccessibilityService : AccessibilityService() {
             setPadding(14, 10, 14, 10)
             setBackgroundColor(Color.rgb(18, 29, 45))
         }
-        box.addView(TextView(this).apply { text = "GOLDFINCH · NATIVE MT5"; setTextColor(Color.WHITE); textSize = 12f })
+        box.addView(TextView(this).apply {
+            text = "GOLDFINCH · NATIVE MT5"
+            setTextColor(Color.WHITE); textSize = 12f
+        })
         status = TextView(this).apply {
-            text = "Accessibility connected · open MetaTrader 5"
+            text = "Waiting for MT5 · observer only"
             setTextColor(Color.rgb(245, 190, 70)); textSize = 11f
             setPadding(0, 6, 0, 8)
         }
@@ -67,7 +92,11 @@ class NativeMt5AccessibilityService : AccessibilityService() {
         val arm = TextView(this).apply {
             text = " OBSERVE "; setTextColor(Color.WHITE)
             setBackgroundColor(Color.rgb(39, 91, 75)); setPadding(12, 8, 12, 8)
-            setOnClickListener { armed = !armed; text = if (armed) " PAUSE " else " OBSERVE "; updateStatus() }
+            setOnClickListener {
+                if (mt5Foreground) armed = !armed else armed = false
+                text = if (armed) " PAUSE " else " OBSERVE "
+                updateStatus()
+            }
         }
         val hide = TextView(this).apply {
             text = " HIDE "; setTextColor(Color.WHITE)
@@ -86,18 +115,27 @@ class NativeMt5AccessibilityService : AccessibilityService() {
     }
 
     private fun updateStatus() {
-        val isMt5 = lastPackage.contains("metatrader", true) || lastPackage.contains("deriv", true)
-        val buy = lastLabels.contains("buy", true)
-        val sell = lastLabels.contains("sell", true)
-        val summary = if (!isMt5) "Waiting for MT5 · foreground: $lastPackage"
-            else "MT5 detected · Buy:$buy Sell:$sell · " + if (armed) "OBSERVING" else "PAUSED"
-        status?.post { status?.text = summary }
+        val text = when {
+            lastPackage.isBlank() -> "Waiting for MT5 · observer only"
+            !mt5Foreground -> "⚠ MT5 NOT ACTIVE · $lastPackage · TRADING PAUSED"
+            else -> {
+                val buy = lastLabels.contains("buy", true)
+                val sell = lastLabels.contains("sell", true)
+                "MT5 active · Buy:$buy Sell:$sell · " +
+                    if (armed) "OBSERVING ONLY" else "PAUSED"
+            }
+        }
+        status?.post {
+            status?.text = text
+            status?.setTextColor(if (mt5Foreground) Color.rgb(120, 220, 170) else Color.rgb(255, 110, 95))
+        }
     }
 
     private fun removePanel() {
         try { panel?.let { wm?.removeView(it) } } catch (_: Exception) {}
         panel = null
     }
+
     override fun onInterrupt() { armed = false; updateStatus() }
-    override fun onDestroy() { removePanel(); super.onDestroy() }
+    override fun onDestroy() { armed = false; removePanel(); super.onDestroy() }
 }
