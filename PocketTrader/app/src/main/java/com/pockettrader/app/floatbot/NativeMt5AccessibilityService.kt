@@ -48,7 +48,8 @@ class NativeMt5AccessibilityService : AccessibilityService() {
     private var lastPrice = ""
     private var lastCandleCount = 0
     private var pendingOrder: String? = null
-    private var lastOrderSignalAt = 0L
+    private var lastOrderDirection: String? = null
+    private var lastOrderAtMs = 0L
     private val scanRunnable = object : Runnable {
         override fun run() {
             if (!observing || !mt5Foreground) return
@@ -254,8 +255,8 @@ class NativeMt5AccessibilityService : AccessibilityService() {
             setStatus("Blocked · could not positively identify $direction button")
             return
         }
-        if (lastOrderSignalAt == lastSignalAt) {
-            setStatus("Blocked · this chart signal was already used")
+        if (lastOrderDirection == direction && now - lastOrderAtMs < 60_000L) {
+            setStatus("Blocked · duplicate $direction within the 60-second safety window")
             return
         }
         pendingOrder = direction
@@ -265,7 +266,8 @@ class NativeMt5AccessibilityService : AccessibilityService() {
             setStatus("Order not sent · MT5 rejected the button action")
             return
         }
-        lastOrderSignalAt = lastSignalAt
+        lastOrderDirection = direction
+        lastOrderAtMs = System.currentTimeMillis()
         setStatus("$direction tapped · checking MT5 order result…")
         main.postDelayed({ verifyOrderResult(direction) }, 1800)
     }
