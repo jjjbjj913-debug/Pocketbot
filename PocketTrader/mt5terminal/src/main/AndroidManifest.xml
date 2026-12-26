@@ -7,7 +7,7 @@
 <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
 <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
 <uses-permission android:name="android.permission.WAKE_LOCK"/>
-<application android:allowBackup="false" android:label="MT5 Terminal" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:usesCleartextTraffic="false">
+<application android:hardwareAccelerated="true" android:allowBackup="false" android:label="MT5 Terminal" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:usesCleartextTraffic="false">
 <activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
 <activity android:name=".FloatBotSetupActivity" android:exported="false"/>
 <service android:name=".FloatingTerminalService" android:exported="false"/>
