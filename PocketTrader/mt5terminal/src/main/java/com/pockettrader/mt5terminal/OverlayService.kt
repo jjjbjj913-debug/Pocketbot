@@ -35,7 +35,7 @@ import android.webkit.ConsoleMessage
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceError
 import android.webkit.WebResourceResponse
-import androidx.appcompat.app.AlertDialog
+import android.app.AlertDialog
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import android.widget.LinearLayout
@@ -504,7 +504,7 @@ class OverlayService : Service() {
     private fun showErrorLog() {
         val snapshot = synchronized(errorLog) { errorLog.toList() }
         val body = TextView(this).apply {
-            text = if (snapshot.isEmpty()) "No errors captured yet." else snapshot.joinToString("\\n\\n")
+            text = if (snapshot.isEmpty()) "No errors captured yet." else snapshot.joinToString("\n\n")
             setTextColor(Color.WHITE)
             textSize = 12f
             setPadding(dp(12), dp(12), dp(12), dp(12))
@@ -522,7 +522,7 @@ class OverlayService : Service() {
             .create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val text = snapshot.joinToString("\\n")
+                val text = snapshot.joinToString("\n")
                 val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 clipboard.setPrimaryClip(ClipData.newPlainText("MT5 Error Log", if (text.isBlank()) "No errors captured." else text))
                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).text = "Copied"
