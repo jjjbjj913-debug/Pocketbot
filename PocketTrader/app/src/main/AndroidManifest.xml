@@ -54,5 +54,17 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Display the user's requested floating MT5 terminal window" />
         </service>
+        <service
+            android:name=".floatbot.NativeMt5AccessibilityService"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="true"
+            android:label="Goldfinch Native MT5">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/native_mt5_accessibility" />
+        </service>
     </application>
 </manifest>
