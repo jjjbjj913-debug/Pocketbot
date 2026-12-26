@@ -405,7 +405,8 @@
     start:function(){
       if(timer)return;
       if(!/demo/i.test(demoServer)){say("Trading locked. Connect to Deriv-Demo first.");return;}
-      discoverSelectors();
+      // One full DOM discovery pass is enough; the old duplicate pass
+      // scanned the entire terminal twice whenever the bot was started.
       var missing=discoverSelectors();
       marketLastSequence = 0;
       timer=setInterval(tick,CFG.pollMs);
