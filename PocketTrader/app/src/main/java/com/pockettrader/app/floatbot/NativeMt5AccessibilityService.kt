@@ -42,6 +42,7 @@ class NativeMt5AccessibilityService : AccessibilityService() {
     private var lastSignal: String? = null
     private var lastSignalAt = 0L
     private var lastScreenText = ""
+    private var lastScreenTextAt = 0L
     private var lastCandleCount = 0
     private var pendingOrder: String? = null
     private var lastOrderSignalAt = 0L
@@ -70,6 +71,10 @@ class NativeMt5AccessibilityService : AccessibilityService() {
             if (!mt5Foreground) {
                 observing = false
                 pendingOrder = null
+                lastSignal = null
+                lastSignalAt = 0L
+                lastScreenText = ""
+                lastScreenTextAt = 0L
                 setStatus("⚠ MT5 NOT ACTIVE · trading paused")
             } else {
                 setStatus("MT5 active · tap OBSERVE to read chart")
@@ -160,6 +165,7 @@ class NativeMt5AccessibilityService : AccessibilityService() {
                             .addOnSuccessListener(worker) { result ->
                                 val text = result.text
                                 lastScreenText = text
+                                lastScreenTextAt = System.currentTimeMillis()
                                 val compact = text.replace('\n', ' ').take(180)
                                 setStatus("Chart: ${candles.size} candles · ${signal ?: "no setup"} · ${compact}")
                             }
@@ -190,8 +196,10 @@ class NativeMt5AccessibilityService : AccessibilityService() {
             setStatus("Blocked · MT5 must be active and OBSERVE on")
             return
         }
-        val age = System.currentTimeMillis() - lastSignalAt
-        if (lastSignal != direction || age > 5000 || lastCandleCount < 5) {
+        val now = System.currentTimeMillis()
+        val age = now - lastSignalAt
+        val textAge = now - lastScreenTextAt
+        if (lastSignal != direction || age > 5000 || textAge > 5000 || lastCandleCount < 5) {
             setStatus("Blocked · no fresh $direction chart signal")
             return
         }
