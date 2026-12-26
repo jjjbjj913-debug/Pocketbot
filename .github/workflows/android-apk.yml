@@ -1,4 +1,4 @@
-name: Build PocketTrader and MT5 Terminal APKs
+name: Build Goldfinch APK
 on:
   push:
     branches: [fix/demo-build, mt5-url-only]
@@ -56,29 +56,14 @@ jobs:
           set -euo pipefail
           chmod +x ./gradlew
           ./gradlew --no-daemon testDebugUnitTest assembleRelease -PAPP_VERSION_CODE="$RUN_NUMBER" -PAPP_VERSION_NAME="0.1.$RUN_NUMBER"
-      - name: Build standalone MT5 Terminal APK
-        working-directory: PocketTrader
-        env:
-          RUN_NUMBER: ${{ github.run_number }}
-        run: |
-          set -euo pipefail
-          ./gradlew --no-daemon :mt5terminal:assembleRelease -PAPP_VERSION_CODE="$RUN_NUMBER" -PAPP_VERSION_NAME="0.1.$RUN_NUMBER"
       - name: Prepare release assets
         run: |
           cp PocketTrader/app/build/outputs/apk/release/app-release.apk pockettrader.apk
-          cp PocketTrader/mt5terminal/build/outputs/apk/release/mt5terminal-release.apk mt5-terminal.apk
       - name: Upload PocketTrader APK
         uses: actions/upload-artifact@v4
         with:
-          name: PocketTrader-${{ github.run_number }}-release
+          name: Goldfinch-${{ github.run_number }}-release
           path: pockettrader.apk
-          if-no-files-found: error
-          retention-days: 90
-      - name: Upload MT5 Terminal APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: MT5-Terminal-${{ github.run_number }}-release
-          path: mt5-terminal.apk
           if-no-files-found: error
           retention-days: 90
       - name: Publish GitHub release
@@ -90,4 +75,3 @@ jobs:
           make_latest: true
           files: |
             pockettrader.apk
-            mt5-terminal.apk
