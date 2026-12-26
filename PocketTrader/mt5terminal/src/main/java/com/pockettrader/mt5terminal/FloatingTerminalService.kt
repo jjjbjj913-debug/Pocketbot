@@ -36,7 +36,7 @@ class FloatingTerminalService : Service() {
         view.webChromeClient = WebChromeClient()
         view.webViewClient = WebViewClient()
         panel.addView(view, LinearLayout.LayoutParams(-1,0,1f))
-        val p = WindowManager.LayoutParams((resources.displayMetrics.widthPixels * .94f).toInt(), (resources.displayMetrics.heightPixels * .72f).toInt(), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT)
+        val p = WindowManager.LayoutParams((resources.displayMetrics.widthPixels * .94f).toInt(), (resources.displayMetrics.heightPixels * .72f).toInt(), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT)
         p.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
         p.y = 70
         manager.addView(panel,p)
