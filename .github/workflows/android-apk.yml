@@ -82,4 +82,4 @@ jobs:
           name: PocketTrader v0.1.${{ github.run_number }}
           generate_release_notes: true
           make_latest: true
-          files: pockettrader.apk\n            mt5-terminal.apk
+          files: |\n            pockettrader.apk\n            mt5-terminal.apk
