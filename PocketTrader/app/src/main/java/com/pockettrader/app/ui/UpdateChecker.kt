@@ -161,7 +161,7 @@ private fun fetchLatestApk(currentVersionCode: Long): ApkUpdate? {
         var apkUrl: String? = null
         for (i in 0 until assets.length()) {
             val asset = assets.optJSONObject(i) ?: continue
-            if (asset.optString("name") == "app-release.apk") {
+            if (asset.optString("name") == "pockettrader.apk" || asset.optString("name") == "app-release.apk") {
                 apkUrl = asset.optString("browser_download_url").takeIf { it.startsWith("https://github.com/") }
                 break
             }
