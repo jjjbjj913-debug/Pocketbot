@@ -192,7 +192,7 @@ class NativeMt5AccessibilityService : AccessibilityService() {
         }
         val text = lastScreenText.lowercase()
         val demoEvidence = text.contains("demo") || text.contains("deriv-demo")
-        val lotEvidence = Regex("""(?:volume|lot|lots)\\D{0,12}0[.,]01|0[.,]01\\s*(?:lot|lots)""").containsMatchIn(text)
+        val lotEvidence = Regex("""(?:volume|lot|lots)\D{0,12}0[.,]01|0[.,]01\s*(?:lot|lots)""").containsMatchIn(text)
         val slEvidence = text.contains("s/l") || text.contains("stop loss")
         if (!demoEvidence || !lotEvidence || !slEvidence) {
             setStatus("BLOCKED · needs visible DEMO account, 0.01 lot and Stop Loss")
@@ -224,7 +224,7 @@ class NativeMt5AccessibilityService : AccessibilityService() {
         val root = rootInActiveWindow
         val text = collectText(root).lowercase()
         val looksConfirmed = text.contains("position") && (
-            text.contains("profit") || text.contains("price") || Regex("""\\b\\d{5,}\\b""").containsMatchIn(text)
+            text.contains("profit") || text.contains("price") || Regex("""\b\\d{5,}\b""").containsMatchIn(text)
         )
         pendingOrder = null
         if (looksConfirmed) {
